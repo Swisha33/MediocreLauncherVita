@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include <kubridge.h>
+#include <psp2/appmgr.h>
 #include <psp2/apputil.h>
 #include <psp2/common_dialog.h>
 #include <psp2/io/dirent.h>
@@ -75,6 +76,53 @@ void vita_fatal_dialog(const char *text) {
 static int file_exists(const char *path) {
 	SceIoStat st;
 	return sceIoGetstat(path, &st) >= 0;
+}
+
+void plat_return_to_launcher(void) {
+	/* Starting over is the one way to get rid of a loaded game. */
+	sceAppMgrLoadExec("app0:/eboot.bin", NULL, NULL);
+	sceKernelExitProcess(0);
+	for (;;) {}
+}
+
+/*
+ * A crash in a game would otherwise leave nothing but a core dump.  This
+ * writes where it happened to the log: addresses inside the game's library
+ * as offsets into it, the rest as they are (the launcher's own code and
+ * vitaGL, to be looked up in the launcher's ELF).
+ */
+static void describe(const char *what, uint32_t addr) {
+	if (game.text_base && addr >= game.text_base && addr < game.text_base + game.text_size)
+		plat_log("  %s: game library + 0x%x\n", what, (unsigned)(addr - game.text_base));
+	else
+		plat_log("  %s: 0x%08x\n", what, (unsigned)addr);
+}
+
+static void abort_handler(KuKernelAbortContext *ctx) {
+	static int once;
+	if (once++)
+		sceKernelExitProcess(0);
+	plat_log("CRASH (%s) accessing 0x%08x\n", ctx->abortType == KU_KERNEL_ABORT_TYPE_DATA_ABORT ? "data" : "code", (unsigned)ctx->FAR);
+	describe("pc", ctx->pc);
+	describe("lr", ctx->lr);
+	plat_log("  r0=%08x r1=%08x r2=%08x r3=%08x r4=%08x r5=%08x r6=%08x r7=%08x\n", (unsigned)ctx->r0, (unsigned)ctx->r1,
+	         (unsigned)ctx->r2, (unsigned)ctx->r3, (unsigned)ctx->r4, (unsigned)ctx->r5, (unsigned)ctx->r6, (unsigned)ctx->r7);
+	plat_log("  r8=%08x r9=%08x r10=%08x r11=%08x r12=%08x sp=%08x\n", (unsigned)ctx->r8, (unsigned)ctx->r9, (unsigned)ctx->r10,
+	         (unsigned)ctx->r11, (unsigned)ctx->r12, (unsigned)ctx->sp);
+	/* what on the stack looks like a return address */
+	const uint32_t *sp = (const uint32_t *)(ctx->sp & ~3u);
+	int shown = 0;
+	for (int i = 0; i < 400 && shown < 24; i++) {
+		uint32_t v = sp[i];
+		int in_game = game.text_base && v >= game.text_base && v < game.text_base + game.text_size;
+		if (in_game || (v >= 0x81000000 && v < 0x81400000)) {
+			describe("stack", v);
+			shown++;
+		}
+	}
+	/* no dialog: drawing one from here, possibly in the middle of a GL call,
+	 * is asking for a second crash */
+	sceKernelExitProcess(0);
 }
 
 #define MAX_GAMES 16
@@ -178,6 +226,7 @@ int main(void) {
 	int search[2];
 	if (_vshKernelSearchModuleByName("kubridge", search) < 0)
 		plat_fatal("kubridge.skprx is not installed.\n\nInstall it (for example with VitaDeploy or from the kubridge releases), reboot and try again.");
+	kuKernelRegisterAbortHandler(abort_handler, NULL, NULL);
 
 	if (!file_exists("ur0:/data/libshacccg.suprx") && !file_exists("ur0:/data/external/libshacccg.suprx"))
 		plat_fatal("libshacccg.suprx is missing.\n\nIt is needed to compile the games' shaders. Install it to ur0:data/ and try again.");

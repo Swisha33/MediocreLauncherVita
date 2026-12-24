@@ -63,6 +63,11 @@ void plat_fatal(const char *fmt, ...) {
 const char *plat_data_path(void) { return data_path; }
 const char *plat_apk_path(void) { return apk_path; }
 
+void plat_return_to_launcher(void) {
+	fprintf(stderr, "would return to the launcher\n");
+	exit(0);
+}
+
 static uint64_t slept_us;
 
 uint64_t plat_time_us(void) {

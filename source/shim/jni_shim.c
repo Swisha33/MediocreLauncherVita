@@ -24,7 +24,24 @@ static void *make_jstr(const char *s) {
 	return j;
 }
 
+/*
+ * The games can only ask for a web page to be opened, which means nothing
+ * here.  Their "more games" buttons ask for the studio's store page, and
+ * that one has an obvious meaning: back to the list of games.
+ */
+static void open_url(const char *url) {
+	if (strstr(url, "developer?id=Mediocre") || strstr(url, "mediocreab") || strstr(url, "moregames") || strstr(url, "pub:Mediocre")) {
+		plat_log("more games: back to the launcher\n");
+		plat_return_to_launcher();
+	}
+	plat_log("not opening %s\n", url);
+}
+
 static const char *run_command(const char *cmd) {
+	if (!strncmp(cmd, "visiturl ", 9)) {
+		open_url(cmd + 9);
+		return "";
+	}
 	if (!strcmp(cmd, "quit")) {
 		android_request_quit();
 		return "";
@@ -141,6 +158,8 @@ static void CallVoidMethodV(void *env, void *obj, const char *method, va_list va
 	(void)env; (void)obj;
 	if (!strcmp(method, "setMask"))
 		sprinkle_mask = va_arg(va, int);
+	else if (!strcmp(method, "launchURL"))
+		open_url(text_arg(va));
 	else if (!strcmp(method, "backRequestQuit"))
 		android_request_quit();
 }

@@ -55,6 +55,8 @@ typedef struct {
 
 void plat_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void plat_fatal(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
+/* Leave the game and show the list of games again */
+void plat_return_to_launcher(void) __attribute__((noreturn));
 
 void plat_poll_input(plat_input *in);
 uint64_t plat_time_us(void);
