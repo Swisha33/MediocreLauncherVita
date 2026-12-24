@@ -125,7 +125,37 @@ static SFP int pick_rect(void *viewport, int id, const float *a, const float *b,
 
 static int settled;
 
+/*
+ * Does Not Commute keeps "premium" (checkpoints) in its save and only sets it
+ * from a purchase, which needs the shop on the Java side.  There is no shop
+ * here, so it is set once the game has its player: gGame->player.
+ */
+#define COMMUTE_PLAYER 0x24
+static void **commute_game;
+static void (*commute_set_premium)(void *player, int on);
+
+static void unlock_premium(void) {
+	void *game = commute_game ? *commute_game : NULL;
+	void *player = game ? *(void **)((uint8_t *)game + COMMUTE_PLAYER) : NULL;
+	if (!player)
+		return;
+	commute_set_premium(player, 1);
+	commute_game = NULL;
+	plat_log("premium features switched on\n");
+}
+
+void game_hooks_unlock_commute(void) {
+	uintptr_t game = plat_so_symbol("gGame"), set = plat_so_symbol("_ZN6Player10setPremiumEb");
+	if (game && set) {
+		commute_game = (void **)game;
+		commute_set_premium = (void *)set;
+	}
+}
+
 void game_hooks_end_frame(void) {
+	if (commute_game)
+		unlock_premium();
+
 	/* Are this frame's targets where the previous frame's were, as opposed
 	 * to sliding or bouncing into place? */
 	const game_target *a = targets[collecting], *b = targets[!collecting];

@@ -30,7 +30,7 @@ static int find_library(launcher_game *game) {
 		snprintf(game->title, sizeof(game->title), "%s", p->title);
 		snprintf(game->save_dir, sizeof(game->save_dir), "%s", p->save_dir);
 		game->known = known;
-		game->granny_controls = p->granny_controls;
+		game->controls = p->controls;
 		best_size = size;
 		found = 1;
 	}

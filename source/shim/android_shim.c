@@ -26,7 +26,8 @@ typedef struct {
 	int32_t sdkVersion;
 	void *instance;
 	void *assetManager;
-} native_activity;
+	const char *obbPath;
+} native_activity; /* GameActivity starts the same way */
 
 struct android_app;
 
@@ -55,6 +56,47 @@ typedef struct android_app {
 
 _Static_assert(offsetof(android_app, window) == 36, "android_app layout");
 _Static_assert(offsetof(android_app, destroyRequested) == 60, "android_app layout");
+
+/*
+ * Newer games use GameActivity and its glue instead.  The commands are the
+ * same, but there is no input queue: events are put into buffers in the app
+ * structure, which the game swaps and reads once a frame.
+ */
+typedef struct {
+	void *motion_events;
+	uint64_t motion_count, motion_size;
+	void *key_events;
+	uint64_t key_count, key_size;
+} ga_input_buffer;
+
+typedef struct ga_app {
+	void *userData;
+	void (*onAppCmd)(struct ga_app *app, int32_t cmd);
+	native_activity *activity;
+	void *config;
+	void *savedState;
+	uint32_t savedStateSize;
+	void *looper;
+	void *window;
+	int32_t contentRect[4];
+	int32_t activityState;
+	int32_t destroyRequested;
+	ga_input_buffer input[2];
+	int32_t current_input;
+	uint8_t glue_private[512]; /* mutex (all zero: unlocked), filters, pipe... */
+} ga_app;
+
+_Static_assert(offsetof(ga_app, window) == 28, "GameActivity app layout");
+_Static_assert(offsetof(ga_app, input) == 56 && sizeof(ga_input_buffer) == 48, "GameActivity app layout");
+_Static_assert(offsetof(ga_app, current_input) == 152, "GameActivity app layout");
+
+/* GameActivityMotionEvent and GameActivityKeyEvent, by offset */
+#define GA_MOTION_SIZE 1744
+#define GA_MOTION_POINTERS 60
+#define GA_POINTER_SIZE 208
+#define GA_MAX_POINTERS 8
+#define GA_KEY_SIZE 64
+#define GA_EVENTS 32
 
 enum {
 	APP_CMD_INPUT_CHANGED,
@@ -102,6 +144,9 @@ typedef struct {
 /* ---- state -------------------------------------------------------------- */
 
 static android_app app;
+static ga_app gapp;
+static int game_activity;                         /* which of the two the game uses */
+static int32_t *destroy_requested = &app.destroyRequested;
 static native_activity activity;
 static int fake_window, fake_looper, fake_queue, fake_config, fake_assets;
 
@@ -129,7 +174,7 @@ static input_event *push_event(void) {
 }
 
 void android_request_quit(void) {
-	app.destroyRequested = 1;
+	*destroy_requested = 1;
 }
 
 /* ---- input -------------------------------------------------------------- */
@@ -197,6 +242,7 @@ _Static_assert(PLAT_MAX_FINGERS + VT_COUNT <= PLAT_MAX_TOUCH, "not enough touch 
  * the first click or action button.
  */
 static struct {
+	int keys;        /* the game takes a gamepad itself: no pointer, no touches */
 	int has_hud;     /* the game has Granny Smith's on-screen buttons */
 	int always_menu; /* a game without them: the pointer is all there is */
 	int know_state;
@@ -215,9 +261,12 @@ static struct {
 	uint64_t last_us;
 } pointer = { .in_level = 1, .x = SCREEN_W / 2, .y = SCREEN_H / 2 };
 
-void controls_setup(int granny_controls, int know_state) {
-	pointer.has_hud = granny_controls;
-	if (granny_controls) {
+void controls_setup(int controls, int know_state) {
+	pointer.has_hud = controls == CONTROLS_GRANNY;
+	pointer.keys = controls == CONTROLS_KEYS;
+	if (pointer.keys) {
+		pointer.in_level = 0;
+	} else if (pointer.has_hud) {
 		pointer.know_state = know_state;
 	} else {
 		/* nothing but menus as far as the buttons are concerned */
@@ -433,13 +482,32 @@ static uint32_t pointer_update(plat_input *in, int real_fingers) {
 }
 
 static void pump_platform(void) {
-	static const struct {
+	typedef struct {
 		uint32_t button;
 		int keycode;
-	} keys[] = {
+	} key_map;
+	static const key_map touch_keys[] = {
 		{ PLAT_BTN_BACK, 4 },
 		{ PLAT_BTN_MENU, 82 },
+		{ 0, 0 },
 	};
+	/* Android's gamepad: d-pad, A B X Y, L1 R1, and menu and back */
+	static const key_map pad_keys[] = {
+		{ PLAT_BTN_UP, 19 },
+		{ PLAT_BTN_DOWN, 20 },
+		{ PLAT_BTN_LEFT, 21 },
+		{ PLAT_BTN_RIGHT, 22 },
+		{ PLAT_BTN_CONFIRM, 96 },
+		{ PLAT_BTN_CANCEL, 97 },
+		{ PLAT_BTN_RESTART, 99 },
+		{ PLAT_BTN_ITEM_RIGHT, 100 },
+		{ PLAT_BTN_CANE, 102 },
+		{ PLAT_BTN_JUMP, 103 },
+		{ PLAT_BTN_BACK, 82 },
+		{ PLAT_BTN_MENU, 4 },
+		{ 0, 0 },
+	};
+	const key_map *keys = pointer.keys ? pad_keys : touch_keys;
 	plat_input in;
 	plat_touch cur[PLAT_MAX_TOUCH];
 	int n;
@@ -447,10 +515,19 @@ static void pump_platform(void) {
 	memset(&in, 0, sizeof(in));
 	plat_poll_input(&in);
 	if (in.quit)
-		app.destroyRequested = 1;
+		*destroy_requested = 1;
 	if (in.num_touch > PLAT_MAX_FINGERS)
 		in.num_touch = PLAT_MAX_FINGERS;
-	uint32_t down = pointer_update(&in, in.num_touch);
+	uint32_t down = 0;
+	if (pointer.keys) {
+		/* the stick steers like the d-pad */
+		if (in.stick_x < -0.5f) in.buttons |= PLAT_BTN_LEFT;
+		if (in.stick_x > 0.5f) in.buttons |= PLAT_BTN_RIGHT;
+		if (in.stick_y < -0.5f) in.buttons |= PLAT_BTN_UP;
+		if (in.stick_y > 0.5f) in.buttons |= PLAT_BTN_DOWN;
+	} else {
+		down = pointer_update(&in, in.num_touch);
+	}
 	for (int i = 0; i < VT_COUNT; i++) {
 		if (down & (1 << i)) {
 			plat_touch *t = &in.touch[in.num_touch++];
@@ -458,6 +535,11 @@ static void pump_platform(void) {
 			t->x = i == VT_POINTER ? pointer.x : virtual_touch[i].x;
 			t->y = i == VT_POINTER ? pointer.y : virtual_touch[i].y;
 		}
+	}
+	/* Does Not Commute only listens to pointer 0: one finger at a time. */
+	if (game_activity && in.num_touch) {
+		in.num_touch = 1;
+		in.touch[0].id = 0;
 	}
 
 	/* Fingers that went away */
@@ -490,7 +572,7 @@ static void pump_platform(void) {
 		motion_event(n == 1 ? AMOTION_ACTION_DOWN : AMOTION_ACTION_POINTER_DOWN, n - 1, cur, n);
 	}
 
-	for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+	for (int i = 0; keys[i].button; i++) {
 		uint32_t was = last_input.buttons & keys[i].button, is = in.buttons & keys[i].button;
 		if (was != is)
 			key_event(keys[i].keycode, is != 0);
@@ -555,17 +637,77 @@ static void process_input(android_app *a, poll_source *src) {
 	}
 }
 
+static void ga_process_cmd(ga_app *a, poll_source *src) {
+	(void)src;
+	if (cmd_head == cmd_tail)
+		return;
+	int32_t cmd = cmd_queue[cmd_head++ % CMD_QUEUE];
+
+	if (cmd == APP_CMD_INIT_WINDOW)
+		a->window = &fake_window;
+	else if (cmd == APP_CMD_RESUME || cmd == APP_CMD_START || cmd == APP_CMD_PAUSE || cmd == APP_CMD_STOP)
+		a->activityState = cmd;
+	if (a->onAppCmd)
+		a->onAppCmd(a, cmd);
+	if (cmd == APP_CMD_TERM_WINDOW)
+		a->window = NULL;
+}
+
+static void put32(uint8_t *at, int32_t v) { memcpy(at, &v, 4); }
+static void putf(uint8_t *at, float v) { memcpy(at, &v, 4); }
+
+/* Hand the queued events over the way GameActivity's Java side would. */
+static void ga_deliver_events(void) {
+	ga_input_buffer *b = &gapp.input[gapp.current_input];
+	while (event_head != event_tail) {
+		input_event *e = &event_queue[event_head++ % EVENT_QUEUE];
+		if (e->type == AINPUT_EVENT_TYPE_MOTION) {
+			if (b->motion_count >= GA_EVENTS)
+				continue;
+			uint8_t *m = (uint8_t *)b->motion_events + GA_MOTION_SIZE * b->motion_count++;
+			int n = e->num_pointers > GA_MAX_POINTERS ? GA_MAX_POINTERS : e->num_pointers;
+			memset(m, 0, GA_MOTION_SIZE);
+			put32(m + 4, e->source);
+			put32(m + 8, e->action);
+			put32(m + 56, n);
+			for (int i = 0; i < n; i++) {
+				uint8_t *p = m + GA_MOTION_POINTERS + GA_POINTER_SIZE * i;
+				put32(p, e->pointers[i].id);
+				put32(p + 4, 1); /* a finger */
+				putf(p + 8, e->pointers[i].x);
+				putf(p + 12, e->pointers[i].y);
+				putf(p + 200, e->pointers[i].x);
+				putf(p + 204, e->pointers[i].y);
+			}
+		} else {
+			if (b->key_count >= GA_EVENTS)
+				continue;
+			uint8_t *k = (uint8_t *)b->key_events + GA_KEY_SIZE * b->key_count++;
+			memset(k, 0, GA_KEY_SIZE);
+			put32(k + 4, e->source);
+			put32(k + 8, e->action);
+			put32(k + 48, e->keycode);
+		}
+	}
+}
+
 static poll_source cmd_source = { LOOPER_ID_MAIN, &app, process_cmd };
 static poll_source input_source = { LOOPER_ID_INPUT, &app, process_input };
 
 void *ALooper_prepare(int opts) { (void)opts; return &fake_looper; }
 int ALooper_addFd(void *l, int fd, int ident, int events, void *cb, void *data) { (void)l; (void)fd; (void)ident; (void)events; (void)cb; (void)data; return 1; }
+int ALooper_removeFd(void *l, int fd) { (void)l; (void)fd; return 1; }
+void *ALooper_forThread(void) { return &fake_looper; }
+void ALooper_acquire(void *l) { (void)l; }
+void ALooper_release(void *l) { (void)l; }
 
 int ALooper_pollAll(int timeout_ms, int *out_fd, int *out_events, void **out_data) {
 	for (;;) {
 		if (!polled_this_frame) {
 			polled_this_frame = 1;
 			pump_platform();
+			if (game_activity)
+				ga_deliver_events();
 		}
 		if (out_fd)
 			*out_fd = -1;
@@ -582,10 +724,10 @@ int ALooper_pollAll(int timeout_ms, int *out_fd, int *out_events, void **out_dat
 			return LOOPER_ID_INPUT;
 		}
 		polled_this_frame = 0;
-		if (timeout_ms >= 0 || app.destroyRequested) {
+		if (timeout_ms >= 0 || *destroy_requested) {
 			if (out_data)
 				*out_data = NULL;
-			if (app.destroyRequested && timeout_ms < 0) {
+			if (*destroy_requested && timeout_ms < 0) {
 				/* Let the loop observe destroyRequested. */
 				if (out_data)
 					*out_data = &cmd_source;
@@ -635,6 +777,12 @@ void AConfiguration_delete(void *c) { (void)c; }
 void AConfiguration_fromAssetManager(void *c, void *am) { (void)c; (void)am; }
 void AConfiguration_getLanguage(void *c, char *out) { (void)c; out[0] = 'e'; out[1] = 'n'; }
 void AConfiguration_getCountry(void *c, char *out) { (void)c; out[0] = 'U'; out[1] = 'S'; }
+void *ANativeWindow_fromSurface(void *env, void *surface) { (void)env; (void)surface; return &fake_window; }
+void ANativeWindow_acquire(void *w) { (void)w; }
+void ANativeWindow_release(void *w) { (void)w; }
+int32_t ANativeWindow_getWidth(void *w) { (void)w; return SCREEN_W; }
+int32_t ANativeWindow_getHeight(void *w) { (void)w; return SCREEN_H; }
+void *AAssetManager_fromJava(void *env, void *mgr) { (void)env; (void)mgr; return &fake_assets; }
 int32_t ANativeWindow_setBuffersGeometry(void *w, int32_t width, int32_t height, int32_t format) { (void)w; (void)width; (void)height; (void)format; return 0; }
 
 /* ---- EGL ---------------------------------------------------------------- */
@@ -688,6 +836,8 @@ int egl_GetConfigAttrib(void *dpy, void *config, int attrib, int *value) {
 void *egl_CreateContext(void *dpy, void *config, void *share, const int *attribs) { (void)dpy; (void)config; (void)share; (void)attribs; return (void *)1; }
 void *egl_CreateWindowSurface(void *dpy, void *config, void *win, const int *attribs) { (void)dpy; (void)config; (void)win; (void)attribs; return (void *)1; }
 int egl_DestroySurface(void *dpy, void *surface) { (void)dpy; (void)surface; return 1; }
+int egl_DestroyContext(void *dpy, void *context) { (void)dpy; (void)context; return 1; }
+int egl_Terminate(void *dpy) { (void)dpy; return 1; }
 int egl_MakeCurrent(void *dpy, void *draw, void *read, void *ctx) { (void)dpy; (void)draw; (void)read; (void)ctx; return 1; }
 int egl_QuerySurface(void *dpy, void *surface, int attrib, int *value) {
 	(void)dpy; (void)surface;
@@ -711,24 +861,48 @@ int egl_SwapBuffers(void *dpy, void *surface) {
 
 /* ---- entry -------------------------------------------------------------- */
 
-void android_run(void (*android_main)(void *)) {
-	memset(&app, 0, sizeof(app));
+void android_run(void (*android_main)(void *), int uses_game_activity) {
+	game_activity = uses_game_activity;
 	activity.vm = jni_vm_ptr;
 	activity.env = jni_env_ptr;
 	activity.clazz = (void *)0x42424240;
 	activity.internalDataPath = plat_data_path();
 	activity.externalDataPath = plat_data_path();
-	activity.sdkVersion = 15;
+	activity.obbPath = plat_data_path();
 	activity.assetManager = &fake_assets;
 
+	push_cmd(APP_CMD_START);
+	push_cmd(APP_CMD_RESUME);
+
+	if (game_activity) {
+		memset(&gapp, 0, sizeof(gapp));
+		activity.sdkVersion = 30;
+		gapp.activity = &activity;
+		gapp.config = &fake_config;
+		gapp.looper = &fake_looper;
+		for (int i = 0; i < 2; i++) {
+			gapp.input[i].motion_events = calloc(GA_EVENTS, GA_MOTION_SIZE);
+			gapp.input[i].motion_size = GA_EVENTS;
+			gapp.input[i].key_events = calloc(GA_EVENTS, GA_KEY_SIZE);
+			gapp.input[i].key_size = GA_EVENTS;
+		}
+		destroy_requested = &gapp.destroyRequested;
+		cmd_source.app = (void *)&gapp;
+		cmd_source.process = (void *)ga_process_cmd;
+		push_cmd(APP_CMD_INIT_WINDOW);
+		push_cmd(APP_CMD_GAINED_FOCUS);
+		android_main(&gapp);
+		return;
+	}
+
+	memset(&app, 0, sizeof(app));
+	activity.sdkVersion = 15;
 	app.activity = &activity;
 	app.config = &fake_config;
 	app.looper = &fake_looper;
 	cmd_source.app = &app;
 	input_source.app = &app;
 
-	push_cmd(APP_CMD_START);
-	push_cmd(APP_CMD_RESUME);
 	push_cmd(APP_CMD_INPUT_CHANGED);
 	push_cmd(APP_CMD_INIT_WINDOW);
 	push_cmd(APP_CMD_GAINED_FOCUS);

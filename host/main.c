@@ -238,13 +238,16 @@ int main(int argc, char **argv) {
 	free(so);
 	fprintf(stderr, "loaded at %p\n", (void *)so_host_base());
 
-	controls_setup(chosen.granny_controls, game_hooks_install(chosen.granny_controls));
+	/* a game that takes the gamepad itself needs no pointer and no hooks for it */
+	controls_setup(chosen.controls, chosen.controls == CONTROLS_KEYS ? 0 : game_hooks_install(chosen.controls == CONTROLS_GRANNY));
+	if (strstr(chosen.lib, "libcommute.so"))
+		game_hooks_unlock_commute();
 	so_host_init();
 
 	void (*android_main)(void *) = (void *)so_host_symbol("android_main");
 	if (!android_main)
 		plat_fatal("android_main not found");
-	android_run(android_main);
+	android_run(android_main, plat_so_symbol("GameActivity_onCreate") != 0);
 	fprintf(stderr, "android_main returned\n");
 	return 0;
 }

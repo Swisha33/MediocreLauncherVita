@@ -177,6 +177,12 @@ void gl_backend_swap(int frame) {
 
 void gl_backend_init(void) { verbose = getenv("GS_GL_VERBOSE") != NULL; }
 
+static void glBufferSubData(unsigned target, long offset, long size, const void *data) { (void)target; (void)offset; (void)size; (void)data; }
+static void glCullFace(unsigned mode) { (void)mode; }
+static void glDeleteFramebuffers(int n, const unsigned *ids) { (void)n; (void)ids; }
+static void glFinish(void) {}
+static SFP void glLineWidth(float w) { (void)w; }
+
 #define G(name) { #name, (uintptr_t)&name }
 const shim_symbol gl_symbols[] = {
 	G(glActiveTexture), G(glAttachShader), G(glBindBuffer), G(glBindFramebuffer), G(glBindRenderbuffer), G(glBindTexture),
@@ -190,6 +196,7 @@ const shim_symbol gl_symbols[] = {
 	G(glScissor), G(glShaderSource), G(glTexImage2D), G(glTexParameterf), G(glTexParameteri), G(glTexSubImage2D),
 	G(glUniform1f), G(glUniform1i), G(glUniform2fv), G(glUniform3fv), G(glUniform4f), G(glUniform4fv), G(glUniformMatrix4fv),
 	G(glUnmapBufferOES), G(glUseProgram), G(glVertexAttribPointer), G(glViewport),
+	G(glBufferSubData), G(glCullFace), G(glDeleteFramebuffers), G(glFinish), G(glLineWidth),
 };
 const int gl_symbols_count = sizeof(gl_symbols) / sizeof(gl_symbols[0]);
 void pointer_draw(float x, float y, float focus_radius) { (void)x; (void)y; (void)focus_radius; }

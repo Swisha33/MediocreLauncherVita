@@ -144,13 +144,16 @@ static void *game_thread(void *arg) {
 
 	so_relocate(&game);
 	so_resolve(&game, table, total * sizeof(*table), 0);
-	controls_setup(chosen.granny_controls, game_hooks_install(chosen.granny_controls));
+	/* a game that takes the gamepad itself needs no pointer and no hooks for it */
+	controls_setup(chosen.controls, chosen.controls == CONTROLS_KEYS ? 0 : game_hooks_install(chosen.controls == CONTROLS_GRANNY));
+	if (strstr(chosen.lib, "libcommute.so"))
+		game_hooks_unlock_commute();
 	so_flush_caches(&game);
 	so_initialize(&game);
 	plat_log("library loaded at 0x%08x\n", (unsigned)game.text_base);
 
 	plat_gl_init();
-	android_run(android_main);
+	android_run(android_main, so_symbol(&game, "GameActivity_onCreate") != 0);
 	return NULL;
 }
 

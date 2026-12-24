@@ -201,3 +201,44 @@ void pthread_cleanup_pop_shim(bionic_cleanup *c, int execute) {
 int sched_yield_shim(void) { return sched_yield(); }
 
 int pthread_key_delete_shim(uint32_t key) { return pthread_key_delete((pthread_key_t)key); }
+
+/* ---- what the newer games add -------------------------------------------- */
+
+int pthread_mutexattr_destroy_shim(int *attr) { (void)attr; return 0; }
+int pthread_equal_shim(uint32_t a, uint32_t b) { return a == b; }
+int pthread_cond_signal_shim(uintptr_t *slot) { return pthread_cond_signal(get_cond(slot)); }
+
+/* bionic's timespec is two 32-bit fields */
+int pthread_cond_timedwait_shim(uintptr_t *slot, uintptr_t *mutex, const int32_t *until) {
+	struct timespec ts;
+	ts.tv_sec = until[0];
+	ts.tv_nsec = until[1];
+	return pthread_cond_timedwait(get_cond(slot), get_mutex(mutex), &ts);
+}
+
+static pthread_t to_thread(uint32_t v) {
+	pthread_t t;
+	memcpy(&t, &v, sizeof(v));
+	return t;
+}
+int pthread_join_shim(uint32_t thread, void **ret) { return pthread_join(to_thread(thread), ret); }
+int pthread_detach_shim(uint32_t thread) { return pthread_detach(to_thread(thread)); }
+
+/* bionic's pthread_once_t is an int starting at 0 */
+int pthread_once_shim(volatile int *once, void (*fn)(void)) {
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static pthread_cond_t done = PTHREAD_COND_INITIALIZER;
+	pthread_mutex_lock(&lock);
+	while (*once == 1)
+		pthread_cond_wait(&done, &lock);
+	if (*once == 0) {
+		*once = 1;
+		pthread_mutex_unlock(&lock);
+		fn();
+		pthread_mutex_lock(&lock);
+		*once = 2;
+		pthread_cond_broadcast(&done);
+	}
+	pthread_mutex_unlock(&lock);
+	return 0;
+}

@@ -81,12 +81,13 @@ int so_host_load(const void *image, size_t size) {
 	if (!dyn)
 		return -1;
 
-	const uint32_t *hash = NULL;
+	const uint32_t *hash = NULL, *gnu_hash = NULL;
 	for (; dyn->d_tag != DT_NULL; dyn++) {
 		switch (dyn->d_tag) {
 		case DT_SYMTAB: dynsym = (void *)(base + dyn->d_un.d_ptr); break;
 		case DT_STRTAB: dynstr = (void *)(base + dyn->d_un.d_ptr); break;
 		case DT_HASH: hash = (void *)(base + dyn->d_un.d_ptr); break;
+		case 0x6ffffef5: gnu_hash = (void *)(base + dyn->d_un.d_ptr); break; /* DT_GNU_HASH */
 		case DT_REL: rel[0] = (void *)(base + dyn->d_un.d_ptr); break;
 		case DT_RELSZ: num_rel[0] = dyn->d_un.d_val / sizeof(Elf32_Rel); break;
 		case DT_JMPREL: rel[1] = (void *)(base + dyn->d_un.d_ptr); break;
@@ -96,6 +97,20 @@ int so_host_load(const void *image, size_t size) {
 		}
 	}
 	num_sym = hash ? hash[1] : 0;
+	if (!hash && gnu_hash) {
+		/* Newer libraries only have the GNU table, which does not say how
+		 * many symbols there are: follow the last chain to its end. */
+		uint32_t nbuckets = gnu_hash[0], first = gnu_hash[1], bloom = gnu_hash[2];
+		const uint32_t *buckets = gnu_hash + 4 + bloom, *chain = buckets + nbuckets;
+		uint32_t last = 0;
+		for (uint32_t i = 0; i < nbuckets; i++)
+			if (buckets[i] > last)
+				last = buckets[i];
+		if (last >= first)
+			while (!(chain[last - first] & 1))
+				last++;
+		num_sym = last + 1;
+	}
 
 	int missing = 0;
 	for (int t = 0; t < 2; t++) {

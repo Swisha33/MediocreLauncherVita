@@ -64,6 +64,21 @@ DECL(pthread_key_create_shim) DECL(pthread_key_delete_shim) DECL(assert2_shim) D
 DECL(dlopen_shim) DECL(dlsym_shim) DECL(dlclose_shim) DECL(pthread_getspecific_shim) DECL(pthread_setspecific_shim)
 DECL(pthread_cleanup_push_shim) DECL(pthread_cleanup_pop_shim) DECL(sched_yield_shim)
 
+DECL(feof_shim) DECL(clearerr_shim) DECL(vfprintf_shim) DECL(memcpy_chk_shim) DECL(strncpy_chk2_shim)
+DECL(strchr_chk_shim) DECL(strlen_chk_shim) DECL(vsprintf_chk_shim) DECL(vsnprintf_chk_shim) DECL(read_chk_shim)
+DECL(fd_set_chk_shim) DECL(system_property_get_shim) DECL(android_log_assert_shim) DECL(posix_memalign_shim)
+DECL(strerror_r_shim) DECL(nanosleep_shim) DECL(syscall_shim) DECL(newlocale_shim) DECL(uselocale_shim)
+DECL(freelocale_shim) DECL(strtoll_l_shim) DECL(strtoull_l_shim) DECL(strtold_l_shim) DECL(mbrtowc_shim)
+DECL(mbrlen_shim) DECL(wcrtomb_shim) DECL(mbsrtowcs_shim) DECL(mbsnrtowcs_shim) DECL(wcsnrtombs_shim)
+DECL(ceilf_sfp) DECL(logf_sfp) DECL(rintf_sfp) DECL(exp2f_sfp) DECL(ldexpf_sfp) DECL(sincosf_sfp) DECL(sincos_sfp)
+DECL(atof_sfp) DECL(wcstod_sfp) DECL(wcstof_sfp)
+DECL(pthread_mutexattr_destroy_shim) DECL(pthread_equal_shim) DECL(pthread_cond_signal_shim)
+DECL(pthread_cond_timedwait_shim) DECL(pthread_join_shim) DECL(pthread_detach_shim) DECL(pthread_once_shim)
+DECL(ALooper_forThread) DECL(ALooper_acquire) DECL(ALooper_release) DECL(ALooper_removeFd)
+DECL(AAssetManager_fromJava) DECL(ANativeWindow_acquire) DECL(ANativeWindow_release)
+DECL(ANativeWindow_fromSurface) DECL(ANativeWindow_getWidth) DECL(ANativeWindow_getHeight)
+DECL(egl_DestroyContext) DECL(egl_Terminate)
+
 DECL(AAssetManager_open) DECL(AAsset_close) DECL(AAsset_openFileDescriptor) DECL(AConfiguration_delete)
 DECL(AConfiguration_fromAssetManager) DECL(AConfiguration_getCountry) DECL(AConfiguration_getLanguage)
 DECL(AConfiguration_new) DECL(AInputEvent_getSource) DECL(AInputEvent_getType) DECL(AInputQueue_attachLooper)
@@ -101,6 +116,10 @@ const shim_symbol shim_symbols[] = {
 	F(ALooper_pollAll), F(ALooper_prepare), F(AMotionEvent_getAction), F(AMotionEvent_getPointerCount),
 	F(AMotionEvent_getPointerId), F(AMotionEvent_getX), F(AMotionEvent_getY),
 	F(ANativeWindow_setBuffersGeometry),
+	F(ALooper_forThread), F(ALooper_acquire), F(ALooper_release), F(ALooper_removeFd), F(AAssetManager_fromJava),
+	F(ANativeWindow_acquire), F(ANativeWindow_release), F(ANativeWindow_fromSurface), F(ANativeWindow_getWidth),
+	F(ANativeWindow_getHeight), S(__android_log_assert, android_log_assert_shim),
+	S(eglDestroyContext, egl_DestroyContext), S(eglTerminate, egl_Terminate),
 	S(__android_log_print, android_log_print_shim),
 
 	/* OpenSL ES */
@@ -126,6 +145,12 @@ const shim_symbol shim_symbols[] = {
 	S(setjmp, gs_setjmp), S(longjmp, gs_longjmp),
 	S(getenv, getenv_shim), S(system, system_shim), S(getpid, getpid_shim), S(sysconf, sysconf_shim),
 	S(getcwd, getcwd_shim),
+	S(__register_atfork, ret0_shim), S(__system_property_get, system_property_get_shim),
+	S(dl_unwind_find_exidx, find_exidx_shim), S(syscall, syscall_shim), S(nanosleep, nanosleep_shim),
+	S(__memcpy_chk, memcpy_chk_shim), S(__strncpy_chk2, strncpy_chk2_shim), S(__strchr_chk, strchr_chk_shim),
+	S(__strlen_chk, strlen_chk_shim), S(__vsprintf_chk, vsprintf_chk_shim), S(__vsnprintf_chk, vsnprintf_chk_shim),
+	S(__read_chk, read_chk_shim), S(__write_chk, write_shim), S(__pread_chk, pread_shim), S(__pwrite_chk, pwrite_shim),
+	S(__FD_SET_chk, fd_set_chk_shim),
 
 	/* stdio */
 	{ "__sF", (uintptr_t)bionic_sF },
@@ -137,11 +162,13 @@ const shim_symbol shim_symbols[] = {
 	S(fputc, fputc_shim), S(putc, fputc_shim), S(getc, getc_shim), S(ungetc, ungetc_shim),
 	S(setvbuf, setvbuf_shim), S(fprintf, fprintf_shim), S(fscanf, fscanf_shim), S(printf, printf_shim),
 	S(vprintf, vprintf_shim), S(puts, puts_shim), S(putchar, putchar_shim),
-	F(snprintf), F(sprintf), F(sscanf),
+	F(snprintf), F(sprintf), F(sscanf), F(vsnprintf), F(vsscanf), F(vasprintf),
+	{ "stdin", (uintptr_t)&bionic_stdin }, { "stdout", (uintptr_t)&bionic_stdout }, { "stderr", (uintptr_t)&bionic_stderr },
+	S(feof, feof_shim), S(clearerr, clearerr_shim), S(vfprintf, vfprintf_shim),
 
 	/* files */
 	S(open, open_shim), F(close), F(read), S(write, write_shim), F(lseek), S(pread, pread_shim),
-	S(pwrite, pwrite_shim), S(fstat, fstat_shim), S(lstat, lstat_shim), F(ftruncate), S(dup, dup_shim),
+	S(pwrite, pwrite_shim), S(fstat, fstat_shim), S(lstat, lstat_shim), S(stat, lstat_shim), F(ftruncate), S(dup, dup_shim),
 	S(fcntl, fcntl_shim), S(mkdir, mkdir_shim), F(rmdir), F(remove), F(rename), F(unlink),
 	S(opendir, opendir_shim), S(readdir, readdir_shim), S(closedir, closedir_shim),
 	S(mmap, mmap_shim), S(munmap, munmap_shim), S(pipe, retm1_shim),
@@ -161,7 +188,15 @@ const shim_symbol shim_symbols[] = {
 	F(tolower), F(toupper),
 	F(iswalpha), F(iswcntrl), F(iswdigit), F(iswlower), F(iswprint), F(iswpunct), F(iswspace), F(iswupper),
 	F(iswxdigit), F(towlower), F(towupper), F(wcscmp), F(wcslen), F(wcsncpy), F(wmemcpy), F(wmemmove), F(wmemset),
-	S(lrand48, lrand48_shim), S(srand48, srand48_shim),
+	S(lrand48, lrand48_shim), S(srand48, srand48_shim), F(rand), F(srand),
+	F(calloc), S(posix_memalign, posix_memalign_shim), F(strtol), F(strtoll), F(strtoull), F(strspn), F(strxfrm),
+	S(strerror_r, strerror_r_shim), S(atof, atof_sfp), F(localeconv),
+	S(newlocale, newlocale_shim), S(uselocale, uselocale_shim), S(freelocale, freelocale_shim),
+	S(strtoll_l, strtoll_l_shim), S(strtoull_l, strtoull_l_shim), S(strtold_l, strtold_l_shim),
+	F(wcscoll), F(wcsxfrm), F(btowc), F(wctob), F(mbtowc), F(wmemcmp), F(wmemchr), F(swprintf),
+	F(wcstol), F(wcstoul), F(wcstoll), F(wcstoull), S(wcstod, wcstod_sfp), S(wcstof, wcstof_sfp),
+	S(mbrtowc, mbrtowc_shim), S(mbrlen, mbrlen_shim), S(wcrtomb, wcrtomb_shim), S(mbsrtowcs, mbsrtowcs_shim),
+	S(mbsnrtowcs, mbsnrtowcs_shim), S(wcsnrtombs, wcsnrtombs_shim),
 
 	/* time */
 	S(time, time_shim), S(gmtime, gmtime_shim), S(localtime, localtime_shim), S(mktime, mktime_shim),
@@ -175,6 +210,8 @@ const shim_symbol shim_symbols[] = {
 	S(log10f, log10f_sfp), S(modf, modf_sfp), S(pow, pow_sfp), S(powf, powf_sfp), S(rint, rint_sfp),
 	S(sin, sin_sfp), S(sinf, sinf_sfp), S(sinh, sinh_sfp), S(sqrt, sqrt_sfp), S(sqrtf, sqrtf_sfp),
 	S(tan, tan_sfp), S(tanf, tanf_sfp), S(tanh, tanh_sfp),
+	S(ceilf, ceilf_sfp), S(logf, logf_sfp), S(rintf, rintf_sfp), S(exp2f, exp2f_sfp), S(ldexpf, ldexpf_sfp),
+	S(sincos, sincos_sfp), S(sincosf, sincosf_sfp),
 
 	/* threads */
 	S(pthread_attr_init, pthread_attr_init_shim), S(pthread_attr_setdetachstate, pthread_attr_setdetachstate_shim),
@@ -189,6 +226,9 @@ const shim_symbol shim_symbols[] = {
 	S(pthread_cond_wait, pthread_cond_wait_shim), S(__pthread_cleanup_push, pthread_cleanup_push_shim),
 	S(__pthread_cleanup_pop, pthread_cleanup_pop_shim), S(sem_init, sem_init_shim), S(sem_destroy, sem_destroy_shim),
 	S(sem_post, sem_post_shim), S(sem_wait, sem_wait_shim), S(sched_yield, sched_yield_shim),
+	S(pthread_mutexattr_destroy, pthread_mutexattr_destroy_shim), S(pthread_equal, pthread_equal_shim),
+	S(pthread_cond_signal, pthread_cond_signal_shim), S(pthread_cond_timedwait, pthread_cond_timedwait_shim),
+	S(pthread_join, pthread_join_shim), S(pthread_detach, pthread_detach_shim), S(pthread_once, pthread_once_shim),
 };
 
 const int shim_symbols_count = sizeof(shim_symbols) / sizeof(shim_symbols[0]);

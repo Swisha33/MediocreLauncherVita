@@ -11,7 +11,8 @@
 #include "shim.h"
 
 static const game_profile known_games[] = {
-	{ "libgrannysmith.so", "Granny Smith", "grannysmith", 1 },
+	{ "libgrannysmith.so", "Granny Smith", "grannysmith", CONTROLS_GRANNY },
+	{ "libcommute.so", "Does Not Commute", "commute", CONTROLS_KEYS },
 };
 
 const game_profile *game_identify(const char *lib, int *known) {
@@ -33,7 +34,7 @@ const game_profile *game_identify(const char *lib, int *known) {
 	other.lib = lib;
 	other.title = name;
 	other.save_dir = name;
-	other.granny_controls = 0;
+	other.controls = CONTROLS_POINTER;
 	*known = 0;
 	return &other;
 }

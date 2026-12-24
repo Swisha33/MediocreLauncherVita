@@ -44,6 +44,8 @@ typedef struct {
 
 #define BIONIC_SF_SIZE 84
 uint8_t bionic_sF[BIONIC_SF_SIZE * 3];
+/* newer games import the three streams as pointers instead */
+void *bionic_stdin = &bionic_sF[0], *bionic_stdout = &bionic_sF[BIONIC_SF_SIZE], *bionic_stderr = &bionic_sF[BIONIC_SF_SIZE * 2];
 
 static int is_std(void *f) {
 	uintptr_t p = (uintptr_t)f, base = (uintptr_t)bionic_sF;
@@ -227,6 +229,34 @@ int fflush_shim(void *f) {
 int ferror_shim(void *f) {
 	bfile *b = D(f);
 	return b ? b->err : ferror(R(f));
+}
+
+static int is_console(FILE *f);
+
+int feof_shim(void *f) {
+	bfile *b = D(f);
+	return b ? b->eof : feof(R(f));
+}
+
+void clearerr_shim(void *f) {
+	bfile *b = D(f);
+	if (b)
+		b->eof = b->err = 0;
+	else
+		clearerr(R(f));
+}
+
+int vfprintf_shim(void *f, const char *fmt, va_list va) {
+	if (D(f))
+		return -1;
+	FILE *r = R(f);
+	if (is_console(r)) {
+		char buf[1024];
+		int n = vsnprintf(buf, sizeof(buf), fmt, va);
+		plat_log("%s", buf);
+		return n;
+	}
+	return vfprintf(r, fmt, va);
 }
 
 char *fgets_shim(char *s, int n, void *f) {

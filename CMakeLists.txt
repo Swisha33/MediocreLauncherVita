@@ -33,6 +33,7 @@ add_executable(${PROJECT_NAME}
   source/shim/gl_shim.c
   source/shim/game_hooks.c
   source/shim/games.c
+  source/shim/libc_extra.c
   source/shim/launcher.c
   source/shim/pointer_gl.c
   source/shim/dynlib.c

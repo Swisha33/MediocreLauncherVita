@@ -158,6 +158,8 @@ static const GLubyte *get_string(GLenum name) {
 	return glGetString(name);
 }
 
+static SFP void glLineWidth_sfp(GLfloat w) { glLineWidth(w); }
+
 #define G(name) { #name, (uintptr_t)&name }
 #define W(name, target) { #name, (uintptr_t)&target }
 const shim_symbol gl_symbols[] = {
@@ -174,5 +176,6 @@ const shim_symbol gl_symbols[] = {
 	G(glTexSubImage2D), W(glUniform1f, glUniform1f_sfp), G(glUniform1i), G(glUniform2fv), G(glUniform3fv),
 	W(glUniform4f, glUniform4f_sfp), G(glUniform4fv), G(glUniformMatrix4fv), W(glUnmapBufferOES, unmap_buffer),
 	G(glUseProgram), W(glVertexAttribPointer, attrib_pointer), G(glViewport),
+	G(glBufferSubData), G(glCullFace), G(glDeleteFramebuffers), G(glFinish), W(glLineWidth, glLineWidth_sfp),
 };
 const int gl_symbols_count = sizeof(gl_symbols) / sizeof(gl_symbols[0]);

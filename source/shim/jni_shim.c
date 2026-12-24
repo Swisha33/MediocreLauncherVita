@@ -35,6 +35,22 @@ static const char *run_command(const char *cmd) {
 		return "PS Vita";
 	if (!strcmp(cmd, "getosname"))
 		return "Android";
+	/* Does Not Commute has Java time its frames, and stands still without */
+	if (!strcmp(cmd, "getDeltaTime")) {
+		static char text[32];
+		static uint64_t last;
+		uint64_t now = plat_time_us();
+		double dt = last ? (now - last) / 1e6 : 1 / 60.0;
+		last = now;
+		snprintf(text, sizeof(text), "%f", dt < 0.001 ? 0.001 : dt > 0.1 ? 0.1 : dt);
+		return text;
+	}
+	/* There is no shop here to ask, so what can be bought counts as owned;
+	 * the user's APK is what decides which game this is. */
+	if (!strncmp(cmd, "storeisrestored", 15))
+		return "true";
+	if (getenv("GS_JNI_LOG"))
+		plat_log("java command: %s\n", cmd);
 	/* setalwayson, visiturl: nothing to do here */
 	return "";
 }
