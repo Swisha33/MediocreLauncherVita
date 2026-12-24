@@ -1,0 +1,7 @@
+build/
+host/gs_host
+host/gs_host_gl
+host/glinc/
+*.apk
+*.so
+*.vpk
