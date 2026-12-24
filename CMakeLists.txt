@@ -31,6 +31,8 @@ add_executable(${PROJECT_NAME}
   source/shim/jni_shim.c
   source/shim/opensles_shim.c
   source/shim/gl_shim.c
+  source/shim/game_hooks.c
+  source/shim/pointer_gl.c
   source/shim/dynlib.c
   source/shim/setjmp.S
   third_party/so_util/so_util.c

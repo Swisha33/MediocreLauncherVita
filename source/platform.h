@@ -17,7 +17,7 @@
 
 /* Real fingers use ids 0..PLAT_MAX_FINGERS-1; the rest are for the touches
  * the shim synthesises from buttons. */
-#define PLAT_MAX_FINGERS 6
+#define PLAT_MAX_FINGERS 4
 #define PLAT_MAX_TOUCH 10
 
 enum {
@@ -28,6 +28,14 @@ enum {
 	PLAT_BTN_CANE = 1 << 3,
 	PLAT_BTN_ITEM_LEFT = 1 << 4,
 	PLAT_BTN_ITEM_RIGHT = 1 << 5,
+	PLAT_BTN_RESTART = 1 << 6,
+	/* Clicks under the menu pointer when it is showing, jumps otherwise */
+	PLAT_BTN_CONFIRM = 1 << 7,
+	/* Move the menu pointer */
+	PLAT_BTN_UP = 1 << 8,
+	PLAT_BTN_DOWN = 1 << 9,
+	PLAT_BTN_LEFT = 1 << 10,
+	PLAT_BTN_RIGHT = 1 << 11,
 };
 
 typedef struct {
@@ -39,6 +47,7 @@ typedef struct {
 	int num_touch;
 	plat_touch touch[PLAT_MAX_TOUCH];
 	uint32_t buttons;
+	float stick_x, stick_y; /* -1..1, right and down positive; also moves the pointer */
 	int quit;
 } plat_input;
 
@@ -52,6 +61,8 @@ void plat_sleep_us(unsigned us);
 /* Display */
 void plat_gl_init(void);
 void plat_gl_swap(void);
+/* Draws the menu pointer over the finished frame, at screen pixels. */
+void pointer_draw(float x, float y);
 
 /* Audio output: interleaved stereo s16 at AUDIO_RATE, blocks until played. */
 #define AUDIO_RATE 44100
@@ -63,6 +74,11 @@ void plat_audio_close(void);
 /* Where the game lives. Both end without a slash. */
 const char *plat_data_path(void); /* writable save/config directory */
 const char *plat_apk_path(void);  /* the user's APK */
+
+/* The game library: address of an exported symbol (0 if absent), and
+ * redirecting an ARM-mode function in it to one of ours. */
+uintptr_t plat_so_symbol(const char *name);
+void plat_so_hook(uintptr_t addr, uintptr_t dst);
 
 /* Loaded module, for the unwinder. */
 void plat_module_exidx(uintptr_t *base, int *count);

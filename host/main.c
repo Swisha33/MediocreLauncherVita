@@ -101,6 +101,15 @@ void plat_poll_input(plat_input *in) {
 
 void plat_gl_init(void) {}
 
+uintptr_t plat_so_symbol(const char *name) { return so_host_symbol(name); }
+
+void plat_so_hook(uintptr_t addr, uintptr_t dst) {
+	uint32_t *code = (uint32_t *)addr;
+	code[0] = 0xe51ff004; /* ldr pc, [pc, #-4] */
+	code[1] = dst;
+	__builtin___clear_cache((char *)code, (char *)(code + 2));
+}
+
 void plat_gl_swap(void) {
 	frame++;
 	gl_backend_swap(frame);
@@ -198,6 +207,7 @@ int main(int argc, char **argv) {
 	free(so);
 	fprintf(stderr, "loaded at %p\n", (void *)so_host_base());
 
+	controls_know_state(game_hooks_install());
 	so_host_init();
 
 	void (*android_main)(void *) = (void *)so_host_symbol("android_main");

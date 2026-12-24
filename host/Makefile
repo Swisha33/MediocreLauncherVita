@@ -8,7 +8,7 @@
 SHIM := ../source/shim
 COMMON := main.c so_host.c \
           $(SHIM)/apk.c $(SHIM)/libc_shim.c $(SHIM)/pthread_shim.c $(SHIM)/android_shim.c \
-          $(SHIM)/jni_shim.c $(SHIM)/opensles_shim.c $(SHIM)/gl_shim.c $(SHIM)/dynlib.c $(SHIM)/setjmp.S
+          $(SHIM)/jni_shim.c $(SHIM)/opensles_shim.c $(SHIM)/gl_shim.c $(SHIM)/game_hooks.c $(SHIM)/dynlib.c $(SHIM)/setjmp.S
 HEADERS := $(wildcard *.h $(SHIM)/*.h ../source/*.h)
 WARN := -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
 ARCH := -marm -march=armv7-a -mfpu=vfpv3-d16
@@ -27,8 +27,8 @@ glinc:
 	ln -sfn /usr/include/GLES2 glinc/GLES2
 	ln -sfn /usr/include/KHR glinc/KHR
 
-gs_host_gl: $(COMMON) gl_mesa.c $(HEADERS) | glinc
-	arm-linux-gnueabihf-gcc -O1 -g $(ARCH) -mfloat-abi=hard $(WARN) -D_GNU_SOURCE -isystem glinc -o $@ $(COMMON) gl_mesa.c \
+gs_host_gl: $(COMMON) gl_mesa.c $(SHIM)/pointer_gl.c $(HEADERS) | glinc
+	arm-linux-gnueabihf-gcc -O1 -g $(ARCH) -mfloat-abi=hard $(WARN) -D_GNU_SOURCE -isystem glinc -o $@ $(COMMON) gl_mesa.c $(SHIM)/pointer_gl.c \
 		-L/usr/lib/arm-linux-gnueabihf -Wl,-rpath-link,/usr/lib/arm-linux-gnueabihf -lEGL -lGLESv2 -pthread -lm -Wl,-z,noexecstack
 
 clean:

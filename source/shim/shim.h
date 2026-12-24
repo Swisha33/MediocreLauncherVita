@@ -29,6 +29,12 @@ int apk_fd(void); /* a fresh read-only descriptor on the APK */
 void android_run(void (*android_main)(void *app));
 void android_request_quit(void);
 
+/* game_hooks.c: install once the library is loaded and relocated; returns
+ * whether game_hooks_in_level() will work */
+int game_hooks_install(void);
+int game_hooks_in_level(void);
+void controls_know_state(int known);
+
 /* opensles_shim.c */
 void audio_shim_pause(int paused);
 

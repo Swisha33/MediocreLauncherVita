@@ -33,17 +33,23 @@ Tested with *Granny Smith Free* 1.2.0 (`libgrannysmith.so`, armeabi-v7a).
 
 ## Controls
 
-Menus use the touchscreen, as on a phone. In a level the buttons press the
-game's own on-screen controls:
+| Vita               | Game                                          |
+| ------------------ | --------------------------------------------- |
+| D-pad / left stick | Move the menu pointer                         |
+| Cross              | Click under the pointer; jump while playing   |
+| Circle / Start     | Back, pause                                   |
+| R                  | Jump (right action button)                    |
+| L                  | Cane (left action button)                     |
+| Square             | Restart the level                             |
+| Triangle           | Right item button                             |
+| D-pad left / right | Left / right item button while playing        |
+| Select             | Android menu key                              |
 
-| Vita            | Game                         |
-| --------------- | ---------------------------- |
-| Cross / R       | Right action button (jump)   |
-| Square / L      | Left action button (cane)    |
-| Triangle        | Right item button            |
-| Circle          | Left item button             |
-| Start           | Pause / back                 |
-| Select          | Android menu key             |
+The game's menus only understand touches, so the d-pad steers a pointer and
+Cross taps under it. The pointer is shown in the menus; in a level it comes up
+with the pause menu and goes away again once you click or play on. The
+touchscreen keeps working as on a phone, and the other buttons press the
+game's own on-screen controls.
 
 ## Building
 
@@ -68,6 +74,8 @@ LiveArea images (needs Pillow).
 | `source/shim/libc_shim.c`, `pthread_shim.c` | bionic layouts (FILE, stat, time_t, 4-byte mutexes…) on top of the local libc |
 | `source/shim/opensles_shim.c` | The used slice of OpenSL ES as a software mixer |
 | `source/shim/jni_shim.c` | The one Java method the game calls |
+| `source/shim/game_hooks.c` | Reads the game's menu/level state for the controls (the only look inside the game) |
+| `source/shim/pointer_gl.c` | Draws the menu pointer over the finished frame |
 | `source/shim/dynlib.c` | The import table |
 | `third_party/so_util/` | ELF loader for the Vita (MIT, see its LICENSE) |
 | `host/` | Test harness |
@@ -91,7 +99,8 @@ GS_SHOTS=/tmp/shots GS_SHOT_EVERY=60 GS_FRAMES=600 GS_INPUT=input.txt \
 ```
 
 `GS_INPUT` is a script of `<frame> down|up <id> <x> <y>` and
-`<frame> key <button mask>` lines (masks are the `PLAT_BTN_*` values); frames
+`<frame> key <button mask>` lines (masks are the `PLAT_BTN_*` values, so buttons
+and the pointer can be scripted too); frames
 are written as PPM images. See the comment at the top of `host/main.c` for
 the other options and `host/Makefile` for the packages each build needs.
 

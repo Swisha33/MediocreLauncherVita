@@ -165,18 +165,121 @@ static void key_event(int keycode, int down) {
  * The HUD is laid out on a 1024x768 canvas scaled to the screen's width and
  * cropped top and bottom, with the buttons at fixed offsets from the visible
  * corners (hud/main.lua): action buttons 130 in and 110 up, item buttons 100
- * in and 260 up.
+ * in and 260 up, restart 50 in from the top right.
  */
 #define HUD_SCALE (SCREEN_W / 1024.0f)
+enum { VT_CANE, VT_JUMP, VT_ITEM_LEFT, VT_ITEM_RIGHT, VT_RESTART, VT_POINTER, VT_COUNT };
 static const struct {
-	uint32_t button;
 	float x, y;
-} virtual_touch[] = {
-	{ PLAT_BTN_CANE, 130 * HUD_SCALE, SCREEN_H - 110 * HUD_SCALE },
-	{ PLAT_BTN_JUMP, SCREEN_W - 130 * HUD_SCALE, SCREEN_H - 110 * HUD_SCALE },
-	{ PLAT_BTN_ITEM_LEFT, 100 * HUD_SCALE, SCREEN_H - 260 * HUD_SCALE },
-	{ PLAT_BTN_ITEM_RIGHT, SCREEN_W - 100 * HUD_SCALE, SCREEN_H - 260 * HUD_SCALE },
+} virtual_touch[VT_COUNT] = {
+	[VT_CANE] = { 130 * HUD_SCALE, SCREEN_H - 110 * HUD_SCALE },
+	[VT_JUMP] = { SCREEN_W - 130 * HUD_SCALE, SCREEN_H - 110 * HUD_SCALE },
+	[VT_ITEM_LEFT] = { 100 * HUD_SCALE, SCREEN_H - 260 * HUD_SCALE },
+	[VT_ITEM_RIGHT] = { SCREEN_W - 100 * HUD_SCALE, SCREEN_H - 260 * HUD_SCALE },
+	[VT_RESTART] = { SCREEN_W - 50 * HUD_SCALE, 50 * HUD_SCALE },
 };
+_Static_assert(PLAT_MAX_FINGERS + VT_COUNT <= PLAT_MAX_TOUCH, "not enough touch slots");
+
+/*
+ * The menus have no notion of focus, only of touches, so the d-pad and the
+ * left stick steer a pointer and the confirm button puts a finger down under
+ * it.  In the menus the pointer is always there.  In a level it would be in
+ * the way, and confirm has to jump, so there it only comes up with the pause
+ * menu and goes away again with the first click or action button.
+ *
+ * game_hooks.c says which of the two we are in.  Should it not know, the
+ * level behaviour is used everywhere: the d-pad brings the pointer up.
+ */
+static struct {
+	int know_state;
+	int in_level;
+	int visible;
+	int clicking; /* confirm went down while the pointer was showing */
+	float x, y;
+	float held; /* seconds a direction has been held, for acceleration */
+	uint64_t last_us;
+} pointer = { .in_level = 1, .x = SCREEN_W / 2, .y = SCREEN_H / 2 };
+
+void controls_know_state(int known) { pointer.know_state = known; }
+
+#define DIRECTIONS (PLAT_BTN_UP | PLAT_BTN_DOWN | PLAT_BTN_LEFT | PLAT_BTN_RIGHT)
+
+/* Updates the pointer and returns which virtual touches are down. */
+static uint32_t pointer_update(const plat_input *in, int real_fingers) {
+	uint32_t now = in->buttons, pressed = now & ~last_input.buttons, released = ~now & last_input.buttons;
+	uint32_t down = 0;
+	uint64_t t = plat_time_us();
+	float dt = (t - pointer.last_us) / 1e6f;
+	pointer.last_us = t;
+	if (dt > 0.05f)
+		dt = 0.05f;
+
+	if (pointer.know_state) {
+		int in_level = game_hooks_in_level();
+		if (in_level != pointer.in_level) {
+			pointer.in_level = in_level;
+			pointer.visible = !in_level;
+		}
+	}
+
+	if (pointer.in_level) {
+		if (pressed & PLAT_BTN_BACK)
+			pointer.visible = !pointer.visible;
+		if (pressed & (PLAT_BTN_JUMP | PLAT_BTN_CANE | PLAT_BTN_RESTART))
+			pointer.visible = 0;
+		if (!pointer.visible && (pressed & (pointer.know_state ? PLAT_BTN_UP | PLAT_BTN_DOWN : DIRECTIONS)))
+			pointer.visible = 1;
+		if (real_fingers)
+			pointer.visible = 0;
+	} else if (real_fingers) {
+		pointer.visible = 0; /* someone is using the touchscreen instead */
+	} else if (!pointer.visible && ((pressed & (DIRECTIONS | PLAT_BTN_CONFIRM)) || in->stick_x || in->stick_y)) {
+		pointer.visible = 1;
+		pressed &= ~PLAT_BTN_CONFIRM; /* this press only brought it back */
+	}
+
+	if (pointer.visible) {
+		float dx = in->stick_x, dy = in->stick_y;
+		if (now & DIRECTIONS) {
+			/* a tap nudges, a hold speeds up */
+			float speed = 0.3f + pointer.held * 1.4f;
+			if (speed > 1)
+				speed = 1;
+			dx += speed * (!!(now & PLAT_BTN_RIGHT) - !!(now & PLAT_BTN_LEFT));
+			dy += speed * (!!(now & PLAT_BTN_DOWN) - !!(now & PLAT_BTN_UP));
+			pointer.held += dt;
+		} else {
+			pointer.held = 0;
+		}
+		pointer.x += dx * 600 * dt;
+		pointer.y += dy * 600 * dt;
+		if (pointer.x < 0) pointer.x = 0;
+		if (pointer.y < 0) pointer.y = 0;
+		if (pointer.x > SCREEN_W - 1) pointer.x = SCREEN_W - 1;
+		if (pointer.y > SCREEN_H - 1) pointer.y = SCREEN_H - 1;
+	} else if (pointer.in_level) {
+		if (now & PLAT_BTN_LEFT) down |= 1 << VT_ITEM_LEFT;
+		if (now & PLAT_BTN_RIGHT) down |= 1 << VT_ITEM_RIGHT;
+	}
+
+	/* Confirm keeps the meaning it had when it went down. */
+	if ((pressed & PLAT_BTN_CONFIRM) && pointer.visible)
+		pointer.clicking = 1;
+	if (now & PLAT_BTN_CONFIRM)
+		down |= 1 << (pointer.clicking ? VT_POINTER : VT_JUMP);
+	if (released & PLAT_BTN_CONFIRM) {
+		if (pointer.clicking && pointer.in_level)
+			pointer.visible = 0;
+		pointer.clicking = 0;
+	}
+
+	if (now & PLAT_BTN_JUMP) down |= 1 << VT_JUMP;
+	if (now & PLAT_BTN_CANE) down |= 1 << VT_CANE;
+	if (now & PLAT_BTN_ITEM_LEFT) down |= 1 << VT_ITEM_LEFT;
+	if (now & PLAT_BTN_ITEM_RIGHT) down |= 1 << VT_ITEM_RIGHT;
+	if (now & PLAT_BTN_RESTART) down |= 1 << VT_RESTART;
+	return down;
+}
 
 static void pump_platform(void) {
 	static const struct {
@@ -196,12 +299,13 @@ static void pump_platform(void) {
 		app.destroyRequested = 1;
 	if (in.num_touch > PLAT_MAX_FINGERS)
 		in.num_touch = PLAT_MAX_FINGERS;
-	for (unsigned i = 0; i < sizeof(virtual_touch) / sizeof(virtual_touch[0]); i++) {
-		if (in.buttons & virtual_touch[i].button) {
+	uint32_t down = pointer_update(&in, in.num_touch);
+	for (int i = 0; i < VT_COUNT; i++) {
+		if (down & (1 << i)) {
 			plat_touch *t = &in.touch[in.num_touch++];
 			t->id = PLAT_MAX_FINGERS + i;
-			t->x = virtual_touch[i].x;
-			t->y = virtual_touch[i].y;
+			t->x = i == VT_POINTER ? pointer.x : virtual_touch[i].x;
+			t->y = i == VT_POINTER ? pointer.y : virtual_touch[i].y;
 		}
 	}
 
@@ -447,6 +551,8 @@ int egl_QuerySurface(void *dpy, void *surface, int attrib, int *value) {
 int egl_SwapInterval(void *dpy, int interval) { (void)dpy; (void)interval; return 1; }
 int egl_SwapBuffers(void *dpy, void *surface) {
 	(void)dpy; (void)surface;
+	if (pointer.visible)
+		pointer_draw(pointer.x, pointer.y);
 	plat_gl_swap();
 	return 1;
 }

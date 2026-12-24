@@ -76,14 +76,16 @@ void plat_gl_init(void) {
 void plat_gl_swap(void) { vglSwapBuffers(GL_FALSE); }
 
 /* ---- input --------------------------------------------------------------
- * Menus use the touchscreen, as on a phone.  In a level the buttons press
- * the game's two on-screen controls (and the two item buttons above them):
- *   Cross / R       right action button (jump)
- *   Square / L      left action button (cane)
- *   Triangle        right item button
- *   Circle          left item button
- *   Start           pause / back
- *   Select          menu
+ * What the buttons do with these is in android_shim.c:
+ *   D-pad / left stick   move the menu pointer
+ *   Cross                click under the pointer; jump while playing
+ *   Circle / Start       back, pause
+ *   R                    right action button (jump)
+ *   L                    left action button (cane)
+ *   Square               restart the level
+ *   Triangle             right item button
+ *   Select               Android's menu key
+ * The touchscreen keeps working as on a phone.
  */
 static int touch_slot_id[PLAT_MAX_FINGERS]; /* Vita touch id + 1 per slot, 0 = free */
 
@@ -98,12 +100,32 @@ void plat_poll_input(plat_input *in) {
 
 	memset(&pad, 0, sizeof(pad));
 	sceCtrlPeekBufferPositive(0, &pad, 1);
-	if (pad.buttons & (SCE_CTRL_CROSS | SCE_CTRL_RTRIGGER)) in->buttons |= PLAT_BTN_JUMP;
-	if (pad.buttons & (SCE_CTRL_SQUARE | SCE_CTRL_LTRIGGER)) in->buttons |= PLAT_BTN_CANE;
-	if (pad.buttons & SCE_CTRL_TRIANGLE) in->buttons |= PLAT_BTN_ITEM_RIGHT;
-	if (pad.buttons & SCE_CTRL_CIRCLE) in->buttons |= PLAT_BTN_ITEM_LEFT;
-	if (pad.buttons & SCE_CTRL_START) in->buttons |= PLAT_BTN_BACK;
-	if (pad.buttons & SCE_CTRL_SELECT) in->buttons |= PLAT_BTN_MENU;
+	static const struct {
+		uint32_t pad, button;
+	} map[] = {
+		{ SCE_CTRL_CROSS, PLAT_BTN_CONFIRM },
+		{ SCE_CTRL_RTRIGGER, PLAT_BTN_JUMP },
+		{ SCE_CTRL_LTRIGGER, PLAT_BTN_CANE },
+		{ SCE_CTRL_SQUARE, PLAT_BTN_RESTART },
+		{ SCE_CTRL_TRIANGLE, PLAT_BTN_ITEM_RIGHT },
+		{ SCE_CTRL_CIRCLE, PLAT_BTN_BACK },
+		{ SCE_CTRL_START, PLAT_BTN_BACK },
+		{ SCE_CTRL_SELECT, PLAT_BTN_MENU },
+		{ SCE_CTRL_UP, PLAT_BTN_UP },
+		{ SCE_CTRL_DOWN, PLAT_BTN_DOWN },
+		{ SCE_CTRL_LEFT, PLAT_BTN_LEFT },
+		{ SCE_CTRL_RIGHT, PLAT_BTN_RIGHT },
+	};
+	for (unsigned i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+		if (pad.buttons & map[i].pad)
+			in->buttons |= map[i].button;
+
+	/* Left stick, with a dead zone so a resting stick does not drift */
+	float sx = (pad.lx - 128) / 127.0f, sy = (pad.ly - 128) / 127.0f;
+	if (sx * sx + sy * sy > 0.3f * 0.3f) {
+		in->stick_x = sx;
+		in->stick_y = sy;
+	}
 
 	memset(&touch, 0, sizeof(touch));
 	sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);

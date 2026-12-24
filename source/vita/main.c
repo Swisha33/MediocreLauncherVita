@@ -45,6 +45,9 @@ void plat_module_exidx(uintptr_t *base, int *count) {
 	*count = game.exidx_size / 8;
 }
 
+uintptr_t plat_so_symbol(const char *name) { return so_symbol(&game, name); }
+void plat_so_hook(uintptr_t addr, uintptr_t dst) { hook_arm(addr, dst); }
+
 void vita_fatal_dialog(const char *text) {
 	SceMsgDialogParam param;
 	SceMsgDialogUserMessageParam msg;
@@ -155,6 +158,7 @@ int main(void) {
 
 	so_relocate(&game);
 	so_resolve(&game, table, total * sizeof(*table), 0);
+	controls_know_state(game_hooks_install());
 	so_flush_caches(&game);
 	so_initialize(&game);
 	plat_log("library loaded at 0x%08x\n", (unsigned)game.text_base);

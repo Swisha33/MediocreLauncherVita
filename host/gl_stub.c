@@ -192,3 +192,4 @@ const shim_symbol gl_symbols[] = {
 	G(glUnmapBufferOES), G(glUseProgram), G(glVertexAttribPointer), G(glViewport),
 };
 const int gl_symbols_count = sizeof(gl_symbols) / sizeof(gl_symbols[0]);
+void pointer_draw(float x, float y) { (void)x; (void)y; }
