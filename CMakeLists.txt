@@ -19,7 +19,7 @@ set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
 
 # The build number is the number of commits; the updater compares it with the
 # one in the newest release.  UPDATE_REPO is where those releases are.
-set(UPDATE_REPO "Swisha33/GS_Vita" CACHE STRING "GitHub repository the launcher updates from; empty for none")
+set(UPDATE_REPO "Swisha33/MediocreLauncherVita" CACHE STRING "GitHub repository the launcher updates from; empty for none")
 execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   OUTPUT_VARIABLE BUILD_NUMBER OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT BUILD_NUMBER)
