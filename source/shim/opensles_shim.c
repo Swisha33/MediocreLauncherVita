@@ -209,7 +209,10 @@ static void mixer_start(void) {
 	mix_running = 1;
 	pthread_attr_t ta;
 	pthread_attr_init(&ta);
-	pthread_attr_setstacksize(&ta, 256 * 1024);
+	/* The games' own mixers run on this thread, from the buffer callback,
+	 * and Does Not Commute's keeps several 32 KB buffers on the stack per
+	 * call level: 256 KB was not enough for it. */
+	pthread_attr_setstacksize(&ta, 2 * 1024 * 1024);
 	pthread_create(&mix_thread, &ta, mixer_main, NULL);
 	pthread_attr_destroy(&ta);
 }
