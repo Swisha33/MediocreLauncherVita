@@ -12,10 +12,10 @@ No game code or data is included. You need your own copies of the games.
 
 | Game | Library | State |
 | ---- | ------- | ----- |
-| Granny Smith (Free 1.2.0, full 1.3.7) | `libgrannysmith.so` | Plays in the test harness |
-| Does Not Commute (1.5.5) | `libcommute.so` | Plays in the test harness |
-| Sprinkle (1.7.2) | `libsprinkle.so` | Plays in the test harness |
-| Sprinkle Islands (1.1.5) | `libsprinkle2.so` | Plays in the test harness |
+| Granny Smith (Free 1.2.0, full 1.3.7) | `libgrannysmith.so` | Plays on the Vita |
+| Does Not Commute (1.5.5) | `libcommute.so` | Plays on the Vita |
+| Sprinkle (1.7.2) | `libsprinkle.so` | Plays on the Vita |
+| Sprinkle Islands (1.1.5) | `libsprinkle2.so` | Plays on the Vita |
 | anything else | any | Listed as "(untested)" and attempted |
 
 Every `.apk` in the data folder is listed, identified by the library it

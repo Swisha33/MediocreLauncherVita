@@ -105,6 +105,11 @@ static void draw(const launcher_game *games, int count, int selected, int first)
 	if (first + ROWS_SHOWN < count)
 		overlay_text(SCREEN_W - 80, ROWS_Y + ROWS_SHOWN * ROW_H, 2, "more", 0.6f, 0.6f, 0.6f);
 	overlay_text(48, SCREEN_H - 36, 2, "D-pad: select    Cross: start    Circle: quit", 0.6f, 0.6f, 0.6f);
+#ifdef BUILD_NUMBER
+	char build[24];
+	snprintf(build, sizeof(build), "build %d", BUILD_NUMBER);
+	overlay_text(SCREEN_W - 48 - 16 * (float)strlen(build), SCREEN_H - 36, 2, build, 0.4f, 0.4f, 0.4f);
+#endif
 }
 
 int launcher_choose(const launcher_game *games, int count) {
