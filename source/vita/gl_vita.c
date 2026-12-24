@@ -7,6 +7,7 @@
  * before vitaGL's GLSL translator sees them.
  */
 #include <stdlib.h>
+#include <string.h>
 #include <vitaGL.h>
 
 #include "../shim/shim.h"
@@ -71,65 +72,110 @@ static SFP void glLineWidth_sfp(GLfloat w) { glLineWidth(w); }
 
 /*
  * Depth textures as render targets (shadow maps; Does Not Commute) are not
- * something vitaGL can do: a framebuffer with nothing but a depth texture
- * attached has no colour target, and the first clear of it crashes.
+ * something vitaGL does by itself: a framebuffer with nothing but a depth
+ * texture attached has no colour target, and the first clear of it crashes.
+ * It can, however, show a framebuffer's depth buffer through a texture.
  *
- * The depth texture is quietly made an ordinary colour texture and attached
- * as the colour target instead.  The game clears it to white before drawing
- * its shadow casters, and white reads back as "as far away as it gets", so
- * nothing ends up in shadow.  The framebuffer is also reported as
- * unsupported, which is the game's cue to stop using shadows.
+ * So the framebuffer gets a colour texture of ours that nobody looks at, and
+ * is told to keep its depth buffer.  Once the game has drawn into it and
+ * moves on, the game's "depth texture" is pointed at that depth buffer.
  */
-#define MAX_DEPTH_ONLY 8
-static GLuint bound_fb, depth_only_fb[MAX_DEPTH_ONLY];
+#define MAX_SHADOW 4
+#define MAX_UNITS 8
+static struct shadow_fb {
+	GLuint fb, depth_tex, colour_tex;
+	int drawn;
+} shadows[MAX_SHADOW];
+static GLuint bound_fb, bound_tex[MAX_UNITS];
+static int unit, depth_w, depth_h;
 
-static int is_depth_only(GLuint fb) {
-	for (int i = 0; i < MAX_DEPTH_ONLY; i++)
-		if (fb && depth_only_fb[i] == fb)
-			return 1;
-	return 0;
+static struct shadow_fb *shadow_of(GLuint fb) {
+	for (int i = 0; i < MAX_SHADOW; i++)
+		if (fb && shadows[i].fb == fb)
+			return &shadows[i];
+	return NULL;
 }
 
+static void active_texture(GLenum texture) {
+	unit = texture - GL_TEXTURE0;
+	glActiveTexture(texture);
+}
+
+static void bind_texture(GLenum target, GLuint tex) {
+	if (target == GL_TEXTURE_2D && unit >= 0 && unit < MAX_UNITS)
+		bound_tex[unit] = tex;
+	glBindTexture(target, tex);
+}
+
+static GLuint current_tex(void) { return unit >= 0 && unit < MAX_UNITS ? bound_tex[unit] : 0; }
+
 static void bind_framebuffer(GLenum target, GLuint fb) {
+	struct shadow_fb *sh = shadow_of(bound_fb);
+	if (sh && sh->drawn && fb != bound_fb) {
+		/* still bound: the depth buffer is taken from the bound framebuffer */
+		GLuint before = current_tex();
+		glBindTexture(GL_TEXTURE_2D, sh->depth_tex);
+		vglTexImageDepthBuffer(GL_TEXTURE_2D);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glBindTexture(GL_TEXTURE_2D, before);
+	}
 	bound_fb = fb;
 	glBindFramebuffer(target, fb);
 }
 
 static void delete_framebuffers(GLsizei n, const GLuint *fbs) {
-	for (GLsizei k = 0; k < n; k++)
-		for (int i = 0; i < MAX_DEPTH_ONLY; i++)
-			if (fbs[k] && depth_only_fb[i] == fbs[k])
-				depth_only_fb[i] = 0;
+	for (GLsizei k = 0; k < n; k++) {
+		struct shadow_fb *sh = shadow_of(fbs[k]);
+		if (sh) {
+			glDeleteTextures(1, &sh->colour_tex);
+			memset(sh, 0, sizeof(*sh));
+		}
+		if (fbs[k] == bound_fb)
+			bound_fb = 0;
+	}
 	glDeleteFramebuffers(n, fbs);
 }
 
 static void tex_image_2d(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format,
                          GLenum type, const void *data) {
 	if (format == GL_DEPTH_COMPONENT) {
-		glTexImage2D(target, level, GL_RGBA, w, h, border, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		/* something small and valid until the depth buffer stands in */
+		static const uint8_t far_away[4 * 4 * 4] = { [0 ... 63] = 255 };
+		depth_w = w, depth_h = h;
+		glTexImage2D(target, level, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, far_away);
 		return;
 	}
 	glTexImage2D(target, level, internal, w, h, border, format, type, data);
 }
 
 static void framebuffer_texture_2d(GLenum target, GLenum attachment, GLenum textarget, GLuint tex, GLint level) {
-	if (attachment == GL_DEPTH_ATTACHMENT) {
-		if (!is_depth_only(bound_fb))
-			for (int i = 0; i < MAX_DEPTH_ONLY; i++)
-				if (!depth_only_fb[i]) {
-					depth_only_fb[i] = bound_fb;
-					break;
-				}
-		plat_log("gl: depth texture target, shadows off\n");
-		attachment = GL_COLOR_ATTACHMENT0;
+	if (attachment != GL_DEPTH_ATTACHMENT) {
+		glFramebufferTexture2D(target, attachment, textarget, tex, level);
+		return;
 	}
-	glFramebufferTexture2D(target, attachment, textarget, tex, level);
-}
+	struct shadow_fb *sh = shadow_of(bound_fb);
+	for (int i = 0; !sh && i < MAX_SHADOW; i++)
+		if (!shadows[i].fb)
+			sh = &shadows[i];
+	if (!sh || !bound_fb || !depth_w)
+		return;
+	if (sh->colour_tex)
+		glDeleteTextures(1, &sh->colour_tex);
+	sh->fb = bound_fb;
+	sh->depth_tex = tex;
+	sh->drawn = 0;
 
-static GLenum check_framebuffer_status(GLenum target) {
-	if (is_depth_only(bound_fb))
-		return 0x8CDD; /* GL_FRAMEBUFFER_UNSUPPORTED */
-	return glCheckFramebufferStatus(target);
+	GLuint before = current_tex();
+	glGenTextures(1, &sh->colour_tex);
+	glBindTexture(GL_TEXTURE_2D, sh->colour_tex);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, depth_w, depth_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glBindTexture(GL_TEXTURE_2D, before);
+	glFramebufferTexture2D(target, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sh->colour_tex, 0);
+	vglSetFramebufferStoreLoadMode(bound_fb, GL_TRUE, GL_FALSE);
+	plat_log("gl: %dx%d shadow map on the framebuffer's depth buffer\n", depth_w, depth_h);
 }
 
 /*
@@ -189,14 +235,17 @@ static void clear_clip(GLbitfield mask) {
 		glDisable(GL_SCISSOR_TEST);
 	glClear(mask);
 	apply_clip();
+	struct shadow_fb *sh = shadow_of(bound_fb);
+	if (sh)
+		sh->drawn = 1;
 }
 
 #define G(name) { #name, (uintptr_t)&name }
 #define W(name, target) { #name, (uintptr_t)&target }
 
 const shim_symbol gl_symbols[] = {
-	G(glActiveTexture), G(glAttachShader), G(glBindBuffer), W(glBindFramebuffer, bind_framebuffer), G(glBindRenderbuffer), G(glBindTexture),
-	G(glBlendFunc), G(glBufferData), W(glCheckFramebufferStatus, check_framebuffer_status), W(glClear, clear_clip), W(glClearColor, glClearColor_sfp),
+	W(glActiveTexture, active_texture), G(glAttachShader), G(glBindBuffer), W(glBindFramebuffer, bind_framebuffer), G(glBindRenderbuffer), W(glBindTexture, bind_texture),
+	G(glBlendFunc), G(glBufferData), G(glCheckFramebufferStatus), W(glClear, clear_clip), W(glClearColor, glClearColor_sfp),
 	G(glColorMask), W(glCompileShader, glCompileShader_logged), G(glCompressedTexImage2D), G(glCreateProgram),
 	G(glCreateShader), G(glDeleteBuffers), G(glDeleteProgram), G(glDeleteShader), G(glDeleteTextures), G(glDepthMask),
 	W(glDetachShader, glDetachShader_noop), W(glDisable, disable_clip), W(glDisableVertexAttribArray, disable_attrib), G(glDrawArrays), G(glDrawElements), W(glEnable, enable_clip),
