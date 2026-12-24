@@ -1,26 +1,35 @@
-# Granny Smith for PS Vita
+# Mediocre Launcher for PS Vita
 
-A loader that runs the Android version of *Granny Smith* (Mediocre, 2012) on
-the PS Vita. It loads the game's ARMv7 library straight out of your own APK
-and gives it a small imitation of the Android NDK to run against: a native
-activity and input queue, the asset manager, OpenSL ES, EGL and OpenGL ES 2
-(through [vitaGL](https://github.com/Rinnegatamante/vitaGL)).
+A launcher that runs the Android versions of Mediocre's games on the PS Vita.
+It loads a game's ARMv7 library straight out of your own APK and gives it a
+small imitation of the Android NDK to run against: a native activity and
+input queue, the asset manager, OpenSL ES, EGL and OpenGL ES 2 (through
+[vitaGL](https://github.com/Rinnegatamante/vitaGL)).
 
-No game code or data is included. You need your own copy of the game.
+No game code or data is included. You need your own copies of the games.
+
+## Games
+
+| Game | Library | State |
+| ---- | ------- | ----- |
+| Granny Smith (Free 1.2.0, full 1.3.7) | `libgrannysmith.so` | Plays in the test harness |
+| anything else | any | Listed as "(untested)" and attempted |
+
+Every `.apk` in the data folder is listed, identified by the library it
+carries. A game the launcher does not know is started with pointer-only
+controls; if it needs something from the system that is not provided, the
+launcher says so and lists what is missing in the log instead of crashing.
 
 ## Status
 
 **Not yet run on real hardware.** The same shim code has been exercised on a
-PC by running the game's library under `qemu-arm` (see [Test harness](#test-harness)):
-it boots, renders the menus and the first level with Mesa's software GLES2,
-takes touch and button input, plays audio and writes its save file. What that
-cannot cover is everything Vita-specific: vitaGL and its shader translator,
-kubridge, the Vita's libc, memory budget and performance. Expect the first
-run on a console to need fixes; `ux0:data/grannysmith/log.txt` is written on
-every start to help with that.
-
-Tested with *Granny Smith Free* 1.2.0 and *Granny Smith* 1.3.7 (`libgrannysmith.so`,
-armeabi-v7a).
+PC by running the games' libraries under `qemu-arm` (see [Test harness](#test-harness)):
+Granny Smith boots, renders the menus and the first level with Mesa's software
+GLES2, takes touch and button input, plays audio and writes its save file.
+What that cannot cover is everything Vita-specific: vitaGL and its shader
+translator, kubridge, the Vita's libc, memory budget and performance. Expect
+the first run on a console to need fixes; `ux0:data/mediocre/log.txt` is
+written on every start to help with that.
 
 ## Installing
 
@@ -28,11 +37,13 @@ armeabi-v7a).
    under `*KERNEL` in your taiHEN config) and reboot.
 2. Make sure `ur0:data/libshacccg.suprx` is present (the shader compiler;
    [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D/releases) installs it).
-3. Install `GrannySmith.vpk` with VitaShell.
-4. Copy your Granny Smith `.apk` into `ux0:data/grannysmith/`. Any file name
-   ending in `.apk` works; nothing needs to be unpacked.
+3. Install `MediocreLauncher.vpk` with VitaShell.
+4. Copy your `.apk` files into `ux0:data/mediocre/`. Any file names work and
+   nothing needs to be unpacked. With one APK there the game starts
+   directly; with several you get a list. Saves go to a folder per game
+   inside `ux0:data/mediocre/`.
 
-## Controls
+## Controls (Granny Smith)
 
 | Vita        | In menus                         | While playing              |
 | ----------- | -------------------------------- | -------------------------- |
@@ -62,7 +73,7 @@ cmake -S . -B build
 cmake --build build
 ```
 
-This produces `build/GrannySmith.vpk`. `tools/make_livearea.py` regenerates the
+This produces `build/MediocreLauncher.vpk`. `tools/make_livearea.py` regenerates the
 LiveArea images (needs Pillow).
 
 ## How it works
@@ -96,7 +107,7 @@ make -C host gs_host_gl     # hard-float like the Vita build, rendered by Mesa
 
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
 GS_SHOTS=/tmp/shots GS_SHOT_EVERY=60 GS_FRAMES=600 GS_INPUT=input.txt \
-  qemu-arm host/gs_host_gl game.apk /tmp/gs-data
+  qemu-arm host/gs_host_gl game.apk /tmp/gs-data     # or a folder of APKs
 ```
 
 `GS_INPUT` is a script of `<frame> down|up <id> <x> <y>` and

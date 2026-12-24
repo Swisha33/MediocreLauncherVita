@@ -193,3 +193,6 @@ const shim_symbol gl_symbols[] = {
 };
 const int gl_symbols_count = sizeof(gl_symbols) / sizeof(gl_symbols[0]);
 void pointer_draw(float x, float y, float focus_radius) { (void)x; (void)y; (void)focus_radius; }
+void overlay_begin(float r, float g, float b) { (void)r; (void)g; (void)b; }
+void overlay_rect(float x, float y, float w, float h, float r, float g, float b) { (void)x; (void)y; (void)w; (void)h; (void)r; (void)g; (void)b; }
+void overlay_text(float x, float y, float scale, const char *text, float r, float g, float b) { (void)x; (void)y; (void)scale; (void)text; (void)r; (void)g; (void)b; }

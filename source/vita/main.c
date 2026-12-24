@@ -1,9 +1,9 @@
 /*
- * Granny Smith loader for the PS Vita.
+ * Launcher for Mediocre's Android games on the PS Vita.
  *
- * Loads the ARM library out of the user's own copy of the Android game and
- * runs it against a thin imitation of the Android NDK (see source/shim).
- * No game code or data is part of this program.
+ * Finds the user's own APKs in the data folder, loads the ARM library out
+ * of the chosen one and runs it against a thin imitation of the Android NDK
+ * (see source/shim).  No game code or data is part of this program.
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -35,10 +35,11 @@
 int _newlib_heap_size_user = 128 * 1024 * 1024;
 
 static so_module game;
-static char apk_path[300];
+static launcher_game chosen;
+static char data_path[400];
 
-const char *plat_data_path(void) { return DATA_PATH; }
-const char *plat_apk_path(void) { return apk_path; }
+const char *plat_data_path(void) { return data_path; }
+const char *plat_apk_path(void) { return chosen.path; }
 
 void plat_module_exidx(uintptr_t *base, int *count) {
 	*base = game.exidx_base;
@@ -52,7 +53,7 @@ void vita_fatal_dialog(const char *text) {
 	SceMsgDialogParam param;
 	SceMsgDialogUserMessageParam msg;
 
-	vglInit(0);
+	plat_gl_init();
 
 	sceMsgDialogParamInit(&param);
 	memset(&msg, 0, sizeof(msg));
@@ -76,31 +77,78 @@ static int file_exists(const char *path) {
 	return sceIoGetstat(path, &st) >= 0;
 }
 
-/* Accept the APK under any name, so it can be copied over as downloaded. */
-static int find_apk(void) {
-	snprintf(apk_path, sizeof(apk_path), DATA_PATH "/game.apk");
-	if (file_exists(apk_path))
-		return 0;
+#define MAX_GAMES 16
 
-	SceUID dir = sceIoDopen(DATA_PATH);
-	if (dir < 0)
-		return -1;
-	SceIoDirent ent;
-	int found = -1;
-	memset(&ent, 0, sizeof(ent));
-	while (found < 0 && sceIoDread(dir, &ent) > 0) {
-		size_t n = strlen(ent.d_name);
-		if (n > 4 && !strcasecmp(ent.d_name + n - 4, ".apk")) {
-			snprintf(apk_path, sizeof(apk_path), DATA_PATH "/%s", ent.d_name);
-			found = 0;
+/* Imports nothing here provides would crash when called, somewhere in the
+ * middle of the game; better to say so up front and name them. */
+static int count_missing(const so_default_dynlib *table, int total) {
+	int missing = 0;
+	for (unsigned i = 0; i < game.num_dynsym; i++) {
+		const Elf32_Sym *sym = &game.dynsym[i];
+		const char *name = game.dynstr + sym->st_name;
+		int found = 0;
+		if (sym->st_shndx != SHN_UNDEF || !*name || ELF32_ST_BIND(sym->st_info) == STB_WEAK)
+			continue;
+		for (int j = 0; j < total && !found; j++)
+			found = !strcmp(name, table[j].symbol);
+		if (!found) {
+			plat_log("missing import: %s\n", name);
+			missing++;
 		}
 	}
-	sceIoDclose(dir);
-	return found;
+	return missing;
 }
 
 static void *game_thread(void *arg) {
-	void (*android_main)(void *) = arg;
+	static launcher_game games[MAX_GAMES];
+	(void)arg;
+
+	int count = launcher_scan(DATA_ROOT, games, MAX_GAMES);
+	if (!count)
+		plat_fatal("No games found.\n\nCopy the .apk of a Mediocre game you own into\n" DATA_ROOT "/\nand start again.");
+	int pick = launcher_choose(games, count);
+	if (pick < 0)
+		return NULL;
+	chosen = games[pick];
+	plat_log("starting %s from %s\n", chosen.title, chosen.path);
+
+	snprintf(data_path, sizeof(data_path), DATA_ROOT "/%s", chosen.save_dir);
+	sceIoMkdir(data_path, 0777);
+
+	uint32_t so_size = 0;
+	void *so_image = apk_open(chosen.path) < 0 ? NULL : apk_read(chosen.lib, &so_size);
+	if (!so_image)
+		plat_fatal("Could not read %s from the APK.", chosen.lib);
+	if (so_mem_load(&game, so_image, so_size, LOAD_ADDRESS) < 0)
+		plat_fatal("Could not load the game library (so_mem_load failed).");
+	free(so_image);
+
+	/* One table for so_util: our shims first, then GL. */
+	int total = shim_symbols_count + gl_symbols_count;
+	so_default_dynlib *table = malloc(total * sizeof(*table));
+	for (int i = 0; i < shim_symbols_count; i++) {
+		table[i].symbol = shim_symbols[i].symbol;
+		table[i].func = shim_symbols[i].func;
+	}
+	for (int i = 0; i < gl_symbols_count; i++) {
+		table[shim_symbols_count + i].symbol = gl_symbols[i].symbol;
+		table[shim_symbols_count + i].func = gl_symbols[i].func;
+	}
+
+	void *android_main = (void *)so_symbol(&game, "android_main");
+	if (!android_main)
+		plat_fatal("%s is not supported yet.\n\nIts library has no android_main, so it starts up in a way this launcher does not handle.", chosen.title);
+	int missing = count_missing(table, total);
+	if (missing)
+		plat_fatal("%s is not supported yet.\n\nIt needs %d system functions this launcher does not provide. They are listed in\n" DATA_ROOT "/log.txt", chosen.title, missing);
+
+	so_relocate(&game);
+	so_resolve(&game, table, total * sizeof(*table), 0);
+	controls_setup(chosen.granny_controls, game_hooks_install(chosen.granny_controls));
+	so_flush_caches(&game);
+	so_initialize(&game);
+	plat_log("library loaded at 0x%08x\n", (unsigned)game.text_base);
+
 	plat_gl_init();
 	android_run(android_main);
 	return NULL;
@@ -119,7 +167,7 @@ int main(void) {
 	scePowerSetGpuXbarClockFrequency(166);
 
 	sceIoMkdir("ux0:data", 0777);
-	sceIoMkdir(DATA_PATH, 0777);
+	sceIoMkdir(DATA_ROOT, 0777);
 	vita_log_open();
 	vita_input_init();
 	libc_shim_init();
@@ -129,52 +177,17 @@ int main(void) {
 		plat_fatal("kubridge.skprx is not installed.\n\nInstall it (for example with VitaDeploy or from the kubridge releases), reboot and try again.");
 
 	if (!file_exists("ur0:/data/libshacccg.suprx") && !file_exists("ur0:/data/external/libshacccg.suprx"))
-		plat_fatal("libshacccg.suprx is missing.\n\nIt is needed to compile the game's shaders. Install it to ur0:data/ and try again.");
+		plat_fatal("libshacccg.suprx is missing.\n\nIt is needed to compile the games' shaders. Install it to ur0:data/ and try again.");
 
-	if (find_apk() < 0 || apk_open(apk_path) < 0)
-		plat_fatal("Game data not found.\n\nCopy your Granny Smith .apk into\n" DATA_PATH "/\nand start again.");
-	plat_log("apk: %s\n", apk_path);
-
-	uint32_t so_size = 0;
-	void *so_image = apk_read(SO_NAME, &so_size);
-	if (!so_image)
-		plat_fatal("This APK has no " SO_NAME ".\n\nAn ARMv7 build of the game is required.");
-
-	if (so_mem_load(&game, so_image, so_size, LOAD_ADDRESS) < 0)
-		plat_fatal("Could not load the game library (so_mem_load failed).");
-	free(so_image);
-
-	/* One table for so_util: our shims first, then GL. */
-	int total = shim_symbols_count + gl_symbols_count;
-	so_default_dynlib *table = malloc(total * sizeof(*table));
-	for (int i = 0; i < shim_symbols_count; i++) {
-		table[i].symbol = shim_symbols[i].symbol;
-		table[i].func = shim_symbols[i].func;
-	}
-	for (int i = 0; i < gl_symbols_count; i++) {
-		table[shim_symbols_count + i].symbol = gl_symbols[i].symbol;
-		table[shim_symbols_count + i].func = gl_symbols[i].func;
-	}
-
-	so_relocate(&game);
-	so_resolve(&game, table, total * sizeof(*table), 0);
-	controls_know_state(game_hooks_install());
-	so_flush_caches(&game);
-	so_initialize(&game);
-	plat_log("library loaded at 0x%08x\n", (unsigned)game.text_base);
-
-	void *android_main = (void *)so_symbol(&game, "android_main");
-	if (!android_main)
-		plat_fatal("android_main not found in the game library.");
-
+	/* The games want more stack than the main thread has. */
 	pthread_t thread;
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, GAME_STACK);
-	pthread_create(&thread, &attr, game_thread, android_main);
+	pthread_create(&thread, &attr, game_thread, NULL);
 	pthread_join(thread, NULL);
 
-	plat_log("game exited\n");
+	plat_log("exiting\n");
 	sceKernelExitProcess(0);
 	return 0;
 }

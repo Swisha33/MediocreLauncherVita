@@ -8,7 +8,7 @@
 SHIM := ../source/shim
 COMMON := main.c so_host.c \
           $(SHIM)/apk.c $(SHIM)/libc_shim.c $(SHIM)/pthread_shim.c $(SHIM)/android_shim.c \
-          $(SHIM)/jni_shim.c $(SHIM)/opensles_shim.c $(SHIM)/gl_shim.c $(SHIM)/game_hooks.c $(SHIM)/dynlib.c $(SHIM)/setjmp.S
+          $(SHIM)/jni_shim.c $(SHIM)/opensles_shim.c $(SHIM)/gl_shim.c $(SHIM)/game_hooks.c $(SHIM)/games.c $(SHIM)/launcher.c $(SHIM)/dynlib.c $(SHIM)/setjmp.S
 HEADERS := $(wildcard *.h $(SHIM)/*.h ../source/*.h)
 WARN := -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
 ARCH := -marm -march=armv7-a -mfpu=vfpv3-d16

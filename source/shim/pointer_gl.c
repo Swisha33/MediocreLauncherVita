@@ -1,8 +1,9 @@
 /*
- * pointer_gl.c -- draws the menu pointer on top of the game's finished frame.
+ * pointer_gl.c -- the loader's own drawing: the menu pointer on top of the
+ * game's finished frame, and the launcher's list before a game runs.
  *
- * The game keeps track of the GL state it has set, so everything touched
- * here is read back first and put back afterwards.
+ * The game keeps track of the GL state it has set, so for the pointer
+ * everything touched here is read back first and put back afterwards.
  */
 #include <math.h>
 
@@ -13,6 +14,7 @@
 #endif
 
 #include "shim.h"
+#include "../../third_party/font8x8/font8x8_basic.h"
 
 #define SEGMENTS 32
 
@@ -145,4 +147,75 @@ void pointer_draw(float x, float y, float focus_radius) {
 	if (scissor) glEnable(GL_SCISSOR_TEST);
 	glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+}
+
+/* ---- the launcher's screen ---------------------------------------------- */
+
+#define MAX_QUADS 4096
+static GLfloat quads[MAX_QUADS * 12];
+
+static void draw_quads(int count, float r, float g, float b) {
+	if (!count)
+		return;
+	/* pixels, origin top left */
+	glUniform4f(u_place, -1, 1, 2.0f / SCREEN_W, -2.0f / SCREEN_H);
+	glUniform4f(u_color, r, g, b, 1);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quads);
+	glDrawArrays(GL_TRIANGLES, 0, count * 6);
+}
+
+static int add_quad(int count, float x, float y, float w, float h) {
+	if (count >= MAX_QUADS)
+		return count;
+	GLfloat *q = &quads[count * 12];
+	q[0] = x;     q[1] = y;
+	q[2] = x + w; q[3] = y;
+	q[4] = x;     q[5] = y + h;
+	q[6] = x + w; q[7] = y;
+	q[8] = x + w; q[9] = y + h;
+	q[10] = x;    q[11] = y + h;
+	return count + 1;
+}
+
+void overlay_begin(float r, float g, float b) {
+	if (failed || (!program && setup() < 0)) {
+		failed = 1;
+		return;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glViewport(0, 0, SCREEN_W, SCREEN_H);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(r, g, b, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glUseProgram(program);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glEnableVertexAttribArray(0);
+}
+
+void overlay_rect(float x, float y, float w, float h, float r, float g, float b) {
+	if (!failed)
+		draw_quads(add_quad(0, x, y, w, h), r, g, b);
+}
+
+void overlay_text(float x, float y, float scale, const char *text, float r, float g, float b) {
+	int count = 0;
+	if (failed)
+		return;
+	for (; *text; text++, x += 8 * scale) {
+		const char *glyph = font8x8_basic[*text & 0x7f];
+		for (int row = 0; row < 8; row++) {
+			/* one quad per run of set pixels */
+			for (int col = 0; col < 8; col++) {
+				int start = col;
+				while (col < 8 && (glyph[row] >> col) & 1)
+					col++;
+				if (col > start)
+					count = add_quad(count, x + start * scale, y + row * scale, (col - start) * scale, scale);
+			}
+		}
+	}
+	draw_quads(count, r, g, b);
 }

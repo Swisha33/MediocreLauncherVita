@@ -66,6 +66,11 @@ void plat_gl_swap(void);
 /* Draws the menu pointer over the finished frame, at screen pixels, with a
  * ring of focus_radius around it if that is not 0. */
 void pointer_draw(float x, float y, float focus_radius);
+/* The same plain drawing for the launcher's own screen: start a frame
+ * cleared to a colour, then rectangles and 8x8 text in screen pixels. */
+void overlay_begin(float r, float g, float b);
+void overlay_rect(float x, float y, float w, float h, float r, float g, float b);
+void overlay_text(float x, float y, float scale, const char *text, float r, float g, float b);
 
 /* Audio output: interleaved stereo s16 at AUDIO_RATE, blocks until played. */
 #define AUDIO_RATE 44100

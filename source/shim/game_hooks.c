@@ -183,7 +183,7 @@ static int install_targets(void) {
 	return 1;
 }
 
-int game_hooks_install(void) {
+static int install_state(void) {
 	/* ldr r0, [r0, #24]; mov r2, #1; b Debug::log */
 	static const uint32_t log_code[] = { 0xe5900018, 0xe3a02001 };
 	uintptr_t log_i = plat_so_symbol("_ZN4Game4logIEPKc");
@@ -192,14 +192,23 @@ int game_hooks_install(void) {
 
 	/* Game::setState has to read the state where we do: ldr r1, [r0, #0x500] */
 	if (!is_arm_code(log_i) || !log || memcmp((void *)log_i, log_code, sizeof(log_code)) ||
-	    !has_instruction(set_state, 0xe5901500)) {
-		plat_log("controls: unknown game build, cannot tell menus from levels\n");
+	    !has_instruction(set_state, 0xe5901500))
 		return 0;
-	}
 	debug_log = (void *)log;
 	plat_so_hook(log_i, (uintptr_t)&log_info);
-	dump_targets = getenv("GS_TARGET_LOG") != NULL;
-	if (!install_targets())
-		plat_log("controls: unknown game build, the d-pad cannot find the menu options\n");
 	return 1;
+}
+
+/* granny_state: the game is Granny Smith, whose state numbers are known.
+ * The tappable areas come from the engine and are looked for in any game.
+ * Returns whether game_hooks_in_level() will work. */
+int game_hooks_install(int granny_state) {
+	int state = granny_state && install_state();
+
+	dump_targets = getenv("GS_TARGET_LOG") != NULL;
+	if (granny_state && !state)
+		plat_log("controls: unknown game build, cannot tell menus from levels\n");
+	if (!install_targets())
+		plat_log("controls: the d-pad cannot find this game's menu options, use the left stick\n");
+	return state;
 }

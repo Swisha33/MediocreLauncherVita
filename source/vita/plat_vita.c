@@ -24,7 +24,7 @@ static SceUID log_mutex = -1;
 
 void vita_log_open(void) {
 	log_mutex = sceKernelCreateMutex("gs_log", 0, 0, NULL);
-	log_fd = sceIoOpen(DATA_PATH "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+	log_fd = sceIoOpen(DATA_ROOT "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
 }
 
 static void log_write(const char *text) {

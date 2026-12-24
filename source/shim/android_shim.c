@@ -197,6 +197,8 @@ _Static_assert(PLAT_MAX_FINGERS + VT_COUNT <= PLAT_MAX_TOUCH, "not enough touch 
  * the first click or action button.
  */
 static struct {
+	int has_hud;     /* the game has Granny Smith's on-screen buttons */
+	int always_menu; /* a game without them: the pointer is all there is */
 	int know_state;
 	int in_level;
 	int visible;
@@ -213,7 +215,18 @@ static struct {
 	uint64_t last_us;
 } pointer = { .in_level = 1, .x = SCREEN_W / 2, .y = SCREEN_H / 2 };
 
-void controls_know_state(int known) { pointer.know_state = known; }
+void controls_setup(int granny_controls, int know_state) {
+	pointer.has_hud = granny_controls;
+	if (granny_controls) {
+		pointer.know_state = know_state;
+	} else {
+		/* nothing but menus as far as the buttons are concerned */
+		pointer.know_state = 1;
+		pointer.always_menu = 1;
+		pointer.in_level = 0;
+		pointer.visible = 1;
+	}
+}
 
 /* Where the main button of a screen or dialog tends to be: the option
  * nearest to this gets the pointer when there is no better clue. */
@@ -287,7 +300,7 @@ static uint32_t pointer_update(plat_input *in, int real_fingers) {
 	/* Is the pointer up? */
 	if (pointer.know_state) {
 		int was_level = pointer.in_level, was_visible = pointer.visible;
-		pointer.in_level = game_hooks_in_level();
+		pointer.in_level = pointer.always_menu ? 0 : game_hooks_in_level();
 		num_targets = game_hooks_targets(&targets);
 		if (pointer.in_level) {
 			pointer.visible = num_targets > 0;
@@ -409,6 +422,8 @@ static uint32_t pointer_update(plat_input *in, int real_fingers) {
 			down |= 1 << VT_ITEM_LEFT;
 	}
 
+	if (!pointer.has_hud)
+		return down & (1 << VT_POINTER);
 	if (now & PLAT_BTN_JUMP) down |= 1 << VT_JUMP;
 	if (now & PLAT_BTN_CANE) down |= 1 << VT_CANE;
 	if (now & PLAT_BTN_ITEM_LEFT) down |= 1 << VT_ITEM_LEFT;

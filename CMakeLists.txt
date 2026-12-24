@@ -8,11 +8,11 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   endif()
 endif()
 
-project(grannysmith_vita C CXX ASM)
+project(mediocre_launcher C CXX ASM)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
-set(VITA_APP_NAME "Granny Smith")
-set(VITA_TITLEID "GSMI00001")
+set(VITA_APP_NAME "Mediocre Launcher")
+set(VITA_TITLEID "MEDL00001")
 set(VITA_VERSION "01.00")
 # Extended memory budget.
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
@@ -32,6 +32,8 @@ add_executable(${PROJECT_NAME}
   source/shim/opensles_shim.c
   source/shim/gl_shim.c
   source/shim/game_hooks.c
+  source/shim/games.c
+  source/shim/launcher.c
   source/shim/pointer_gl.c
   source/shim/dynlib.c
   source/shim/setjmp.S
@@ -69,7 +71,7 @@ target_link_libraries(${PROJECT_NAME}
 )
 
 vita_create_self(eboot.bin ${PROJECT_NAME} UNSAFE)
-vita_create_vpk(GrannySmith.vpk ${VITA_TITLEID} eboot.bin
+vita_create_vpk(MediocreLauncher.vpk ${VITA_TITLEID} eboot.bin
   VERSION ${VITA_VERSION}
   NAME ${VITA_APP_NAME}
   FILE sce_sys/icon0.png sce_sys/icon0.png

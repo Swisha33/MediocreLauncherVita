@@ -176,7 +176,7 @@ static void load_script(const char *path) {
 
 int main(int argc, char **argv) {
 	if (argc < 3) {
-		fprintf(stderr, "usage: %s <game.apk> <data dir>\n", argv[0]);
+		fprintf(stderr, "usage: %s <game.apk | folder of APKs> <data dir>\n", argv[0]);
 		return 1;
 	}
 	apk_path = argv[1];
@@ -190,13 +190,44 @@ int main(int argc, char **argv) {
 	libc_shim_init();
 	gl_backend_init();
 
+	/* A folder of APKs goes through the launcher like on the Vita. */
+	static launcher_game games[16];
+	static launcher_game chosen;
+	struct stat st;
+	if (!stat(apk_path, &st) && S_ISDIR(st.st_mode)) {
+		int count = launcher_scan(apk_path, games, 16);
+		if (!count)
+			plat_fatal("no games in %s", apk_path);
+		int pick = launcher_choose(games, count);
+		if (pick < 0)
+			return 0;
+		chosen = games[pick];
+	} else {
+		static launcher_game one[1];
+		char dir[300];
+		snprintf(dir, sizeof(dir), "%s", apk_path);
+		char *slash = strrchr(dir, '/');
+		if (slash)
+			*slash = 0;
+		/* just this file: scan its folder and keep the match */
+		int count = launcher_scan(slash ? dir : ".", games, 16);
+		for (int i = 0; i < count; i++)
+			if (!strcmp(strrchr(games[i].path, '/') + 1, slash ? slash + 1 : apk_path))
+				one[0] = games[i];
+		if (!one[0].path[0])
+			plat_fatal("%s is not an APK with an ARMv7 library", apk_path);
+		chosen = one[0];
+	}
+	apk_path = chosen.path;
+	fprintf(stderr, "game: %s (%s)\n", chosen.title, chosen.lib);
+
 	if (apk_open(apk_path) < 0)
 		plat_fatal("cannot open %s", apk_path);
 
 	uint32_t so_size;
-	void *so = apk_read("lib/armeabi-v7a/libgrannysmith.so", &so_size);
+	void *so = apk_read(chosen.lib, &so_size);
 	if (!so)
-		plat_fatal("the APK has no lib/armeabi-v7a/libgrannysmith.so");
+		plat_fatal("cannot read %s", chosen.lib);
 	fprintf(stderr, "library: %u bytes\n", so_size);
 
 	int missing = so_host_load(so, so_size);
@@ -207,7 +238,7 @@ int main(int argc, char **argv) {
 	free(so);
 	fprintf(stderr, "loaded at %p\n", (void *)so_host_base());
 
-	controls_know_state(game_hooks_install());
+	controls_setup(chosen.granny_controls, game_hooks_install(chosen.granny_controls));
 	so_host_init();
 
 	void (*android_main)(void *) = (void *)so_host_symbol("android_main");

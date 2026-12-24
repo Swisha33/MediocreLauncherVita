@@ -52,6 +52,13 @@ static int read_at(int fd, uint32_t off, void *buf, size_t len) {
 }
 
 int apk_open(const char *path) {
+	/* forget the previous archive, if any */
+	for (int n = 0; n < num_entries; n++)
+		free(entries[n].name);
+	free(entries);
+	entries = NULL;
+	num_entries = 0;
+
 	snprintf(apk_path, sizeof(apk_path), "%s", path);
 	int fd = apk_fd();
 	if (fd < 0)
@@ -121,6 +128,14 @@ static apk_entry *lookup(const char *name) {
 		e->data_offset = e->local_offset + 30 + rd16(hdr + 26) + rd16(hdr + 28);
 	}
 	return e;
+}
+
+const char *apk_entry_name(int index, uint32_t *length) {
+	if (index < 0 || index >= num_entries)
+		return NULL;
+	if (length)
+		*length = entries[index].usize;
+	return entries[index].name;
 }
 
 int apk_find(const char *name, uint32_t *offset, uint32_t *length) {
