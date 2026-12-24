@@ -152,6 +152,8 @@ static void *game_thread(void *arg) {
 	static launcher_game games[MAX_GAMES];
 	(void)arg;
 
+	vita_update();
+
 	int count = launcher_scan(DATA_ROOT, games, MAX_GAMES);
 	if (!count)
 		plat_fatal("No games found.\n\nCopy the .apk of a Mediocre game you own into\n" DATA_ROOT "/\nand start again.");

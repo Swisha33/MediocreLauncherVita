@@ -78,10 +78,22 @@ everything else (dragging the map, for instance). The pause menu counts as a
 menu. The touchscreen keeps working as on a phone, and the buttons used while
 playing press the game's own on-screen controls.
 
+## Updates
+
+When the Vita is online, the launcher looks at this repository's newest
+release on start and offers to install it if it is newer than what is
+running (Cross to update, Circle to skip). Games and saves are not touched.
+Each push is built and released by `.github/workflows/release.yml`; the build
+number is the number of commits. This needs the releases to be publicly
+downloadable. The download is not verified beyond being a launcher package,
+as the Vita has no certificate store to check the server against.
+
+To build without the updater, configure with `-DUPDATE_REPO=`.
+
 ## Building
 
 With [VitaSDK](https://vitasdk.org) installed (including the `vitaGL`,
-`vitaShaRK`, `kubridge` and `mathneon` packages):
+`vitaShaRK`, `kubridge`, `mathneon`, `curl` and `openssl` packages):
 
 ```sh
 cmake -S . -B build

@@ -6,6 +6,8 @@
 
 void vita_log_open(void);
 void vita_input_init(void);
+/* update.c: offer a newer launcher if the releases have one */
+void vita_update(void);
 void vita_fatal_dialog(const char *text) __attribute__((noreturn));
 
 #endif

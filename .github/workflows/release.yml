@@ -1,0 +1,48 @@
+# Builds the VPK on every push and publishes it as a release.  The launcher
+# updates itself from the newest release: it compares the number in
+# version.txt (the commit count) with the one it was built with.
+name: release
+
+on:
+  push:
+    branches: [main, claude/intelligent-brown-anxz6f]
+    paths-ignore: ['**.md', 'host/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:latest
+    steps:
+      - name: Tools
+        run: |
+          if command -v apk >/dev/null; then apk add --no-cache git cmake make bash curl
+          else apt-get update && apt-get install -y git cmake make curl; fi
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Libraries
+        run: |
+          # the SDK image may or may not carry the packages already
+          for lib in vitaGL vitashark kubridge_stub mathneon curl ssl; do
+            [ -f "$VITASDK/arm-vita-eabi/lib/lib$lib.a" ] || missing=1
+          done
+          if [ -n "$missing" ]; then vdpm vitaGL vitaShaRK kubridge mathneon zlib zstd openssl curl; fi
+      - name: Build
+        run: |
+          cmake -S . -B build
+          cmake --build build
+          echo "BUILD_NUMBER=$(cat build/version.txt)" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ env.BUILD_NUMBER }}
+          name: Build ${{ env.BUILD_NUMBER }}
+          target_commitish: ${{ github.sha }}
+          body: ${{ github.event.head_commit.message }}
+          files: |
+            build/MediocreLauncher.vpk
+            build/version.txt
