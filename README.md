@@ -19,7 +19,8 @@ kubridge, the Vita's libc, memory budget and performance. Expect the first
 run on a console to need fixes; `ux0:data/grannysmith/log.txt` is written on
 every start to help with that.
 
-Tested with *Granny Smith Free* 1.2.0 (`libgrannysmith.so`, armeabi-v7a).
+Tested with *Granny Smith Free* 1.2.0 and *Granny Smith* 1.3.7 (`libgrannysmith.so`,
+armeabi-v7a).
 
 ## Installing
 

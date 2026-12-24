@@ -8,7 +8,8 @@
  * message" method, which is called with it, is replaced by an equivalent
  * that also remembers who called.
  *
- * If the library does not look exactly as expected nothing is touched, and
+ * If the library does not look as expected (two builds are known, see the
+ * README) nothing is touched, and
  * the controls fall back to working without that knowledge.
  */
 #include <math.h>
@@ -49,7 +50,23 @@ int game_hooks_in_level(void) {
 
 static int (*pick_tri)(void *viewport, int id, const float *a, const float *b, const float *c);
 static void (*project)(float out[3], const void *viewport, const float in[3]);
-static int (*box_is_active)(void *box); /* enabled, and not behind a modal box */
+static int (*anything_modal)(void);
+static void ***modal_boxes_slot; /* where the game keeps the address of its five modal boxes */
+#define BOX_ENABLED 204
+#define MODAL_BOXES 5
+
+/* Enabled, and not behind a modal box. */
+static int box_is_active(void *box) {
+	if (!*((uint8_t *)box + BOX_ENABLED))
+		return 0;
+	if (!anything_modal())
+		return 1;
+	void **modal = *modal_boxes_slot;
+	for (int i = 0; i < MODAL_BOXES; i++)
+		if (modal[i] == box)
+			return 1;
+	return 0;
+}
 
 static game_target targets[2][GAME_MAX_TARGETS];
 static int target_count[2];
@@ -129,31 +146,39 @@ int game_hooks_targets(const game_target **list) {
 	return target_count[!collecting];
 }
 
-static int matches(uintptr_t addr, const uint32_t *code, size_t size) {
-	return addr && !(addr & 3) && !memcmp((void *)addr, code, size);
+static int is_arm_code(uintptr_t addr) { return addr && !(addr & 3); }
+
+/* Whether one of the first few instructions at addr is the given one. */
+static int has_instruction(uintptr_t addr, uint32_t instruction) {
+	for (int i = 0; is_arm_code(addr) && i < 6; i++)
+		if (((const uint32_t *)addr)[i] == instruction)
+			return 1;
+	return 0;
 }
 
 static int install_targets(void) {
-	static const uint32_t rect_code[] = { 0xed925a01, 0xed936a01, 0xedd26a00 };
-	static const uint32_t tri_code[] = { 0xe92d4030, 0xed2d8b04 };
-	static const uint32_t project_code[] = { 0xe2813088, 0xed927a01 };
-	static const uint32_t active_code[] = { 0xe92d4010, 0xe1a04000, 0xe5d000cc, 0xe3500000 };
-	static const uint32_t push_code[] = { 0xe92d41f0, 0xe59030e4, 0xe59050e0 };
 	uintptr_t rect = plat_so_symbol("_ZN10QiViewport8pickRectEiRK6QiVec2S2_f");
 	uintptr_t tri = plat_so_symbol("_ZN10QiViewport7pickTriEiRK6QiVec3S2_S2_");
 	uintptr_t proj = plat_so_symbol("_ZNK10QiViewport7projectERK6QiVec3");
 	uintptr_t push = plat_so_symbol("_ZN10QiViewport8pickPushEi");
 	uintptr_t modal = plat_so_symbol("_Z15isAnythingModalv");
-	/* the "is this box active" helper has no name; it follows this one */
-	uintptr_t active = modal ? modal + 0x54 : 0;
+	uintptr_t enable = plat_so_symbol("_ZN6GuiBox10setEnabledEb");
+	const uint32_t *code = (const uint32_t *)modal;
 
-	if (!matches(rect, rect_code, sizeof(rect_code)) || !matches(tri, tri_code, sizeof(tri_code)) ||
-	    !matches(proj, project_code, sizeof(project_code)) || !matches(active, active_code, sizeof(active_code)) ||
-	    !matches(push, push_code, sizeof(push_code)))
+	/* The layouts relied on, as the game's own code shows them:
+	 *   pickPush        ldr r3, [r0, #228]; ldr r5, [r0, #224]   the id array
+	 *   setEnabled      strb r1, [r0, #204]
+	 *   isAnythingModal ldr r3, [pc, #n]; ldr r3, [pc, r3]       the modal boxes */
+	if (!is_arm_code(rect) || !is_arm_code(tri) || !is_arm_code(proj) ||
+	    !has_instruction(push, 0xe59030e4) || !has_instruction(push, 0xe59050e0) ||
+	    !is_arm_code(enable) || *(const uint32_t *)enable != 0xe5c010cc ||
+	    !is_arm_code(modal) || (code[0] & 0xfffff000) != 0xe59f3000 || code[1] != 0xe79f3003)
 		return 0;
+	uint32_t literal = *(const uint32_t *)(modal + 8 + (code[0] & 0xfff));
+	modal_boxes_slot = (void ***)(modal + 4 + 8 + literal);
+	anything_modal = (void *)modal;
 	pick_tri = (void *)tri;
 	project = (void *)proj;
-	box_is_active = (void *)active;
 	plat_so_hook(rect, (uintptr_t)&pick_rect);
 	return 1;
 }
@@ -161,15 +186,13 @@ static int install_targets(void) {
 int game_hooks_install(void) {
 	/* ldr r0, [r0, #24]; mov r2, #1; b Debug::log */
 	static const uint32_t log_code[] = { 0xe5900018, 0xe3a02001 };
-	/* Game::setState: push {r4,r5,r6,lr}; mov r5, r1; ldr r1, [r0, #0x500] */
-	static const uint32_t state_code[] = { 0xe92d4070, 0xe1a05001, 0xe5901500 };
 	uintptr_t log_i = plat_so_symbol("_ZN4Game4logIEPKc");
 	uintptr_t set_state = plat_so_symbol("_ZN4Game8setStateENS_5StateE");
 	uintptr_t log = plat_so_symbol("_ZN5Debug3logEPKci");
 
-	if (!log_i || !set_state || !log || ((log_i | set_state) & 3) ||
-	    memcmp((void *)log_i, log_code, sizeof(log_code)) ||
-	    memcmp((void *)set_state, state_code, sizeof(state_code))) {
+	/* Game::setState has to read the state where we do: ldr r1, [r0, #0x500] */
+	if (!is_arm_code(log_i) || !log || memcmp((void *)log_i, log_code, sizeof(log_code)) ||
+	    !has_instruction(set_state, 0xe5901500)) {
 		plat_log("controls: unknown game build, cannot tell menus from levels\n");
 		return 0;
 	}

@@ -60,7 +60,8 @@ DECL(pthread_mutex_unlock_shim) DECL(pthread_cond_init_shim) DECL(pthread_cond_d
 DECL(pthread_cond_broadcast_shim) DECL(pthread_cond_wait_shim) DECL(sem_init_shim) DECL(sem_destroy_shim)
 DECL(sem_post_shim) DECL(sem_wait_shim) DECL(pthread_attr_init_shim) DECL(pthread_attr_setdetachstate_shim)
 DECL(pthread_attr_setstacksize_shim) DECL(pthread_create_shim) DECL(pthread_self_shim)
-DECL(pthread_key_create_shim) DECL(pthread_getspecific_shim) DECL(pthread_setspecific_shim)
+DECL(pthread_key_create_shim) DECL(pthread_key_delete_shim) DECL(assert2_shim) DECL(cxa_atexit_shim)
+DECL(dlopen_shim) DECL(dlsym_shim) DECL(dlclose_shim) DECL(pthread_getspecific_shim) DECL(pthread_setspecific_shim)
 DECL(pthread_cleanup_push_shim) DECL(pthread_cleanup_pop_shim) DECL(sched_yield_shim)
 
 DECL(AAssetManager_open) DECL(AAsset_close) DECL(AAsset_openFileDescriptor) DECL(AConfiguration_delete)
@@ -114,7 +115,8 @@ const shim_symbol shim_symbols[] = {
 	S(eglSwapBuffers, egl_SwapBuffers), S(eglSwapInterval, egl_SwapInterval),
 
 	/* runtime */
-	S(__aeabi_atexit, atexit_shim), S(__cxa_finalize, cxa_finalize_shim), S(__cxa_pure_virtual, pure_virtual_shim),
+	S(__aeabi_atexit, atexit_shim), S(__cxa_atexit, cxa_atexit_shim), S(__assert2, assert2_shim),
+	S(dlopen, dlopen_shim), S(dlsym, dlsym_shim), S(dlclose, dlclose_shim), S(__cxa_finalize, cxa_finalize_shim), S(__cxa_pure_virtual, pure_virtual_shim),
 	S(__cxa_begin_cleanup, cxa_noop), S(__cxa_call_unexpected, cxa_noop), S(__cxa_type_match, cxa_noop),
 	S(__gnu_Unwind_Find_exidx, find_exidx_shim),
 	S(__stack_chk_fail, stack_chk_fail_shim), S(__stack_chk_guard, stack_chk_guard),
@@ -177,7 +179,7 @@ const shim_symbol shim_symbols[] = {
 	/* threads */
 	S(pthread_attr_init, pthread_attr_init_shim), S(pthread_attr_setdetachstate, pthread_attr_setdetachstate_shim),
 	S(pthread_attr_setstacksize, pthread_attr_setstacksize_shim), S(pthread_create, pthread_create_shim),
-	S(pthread_self, pthread_self_shim), S(pthread_key_create, pthread_key_create_shim),
+	S(pthread_self, pthread_self_shim), S(pthread_key_create, pthread_key_create_shim), S(pthread_key_delete, pthread_key_delete_shim),
 	S(pthread_getspecific, pthread_getspecific_shim), S(pthread_setspecific, pthread_setspecific_shim),
 	S(pthread_mutexattr_init, pthread_mutexattr_init_shim), S(pthread_mutexattr_settype, pthread_mutexattr_settype_shim),
 	S(pthread_mutex_init, pthread_mutex_init_shim), S(pthread_mutex_destroy, pthread_mutex_destroy_shim),

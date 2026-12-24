@@ -612,6 +612,18 @@ int system_shim(const char *cmd) { (void)cmd; return -1; }
 int getpid_shim(void) { return 1; }
 int raise_shim(int sig) { plat_fatal("raise(%d)", sig); }
 void abort_shim(void) { plat_fatal("the game called abort()"); }
+void assert2_shim(const char *file, int line, const char *func, const char *expr) {
+	plat_fatal("assertion failed in the game: %s (%s:%d, %s)", expr, file, line, func);
+}
+
+/* Destructors of the game's globals: never run, the process just ends. */
+int cxa_atexit_shim(void (*fn)(void *), void *arg, void *dso) { (void)fn; (void)arg; (void)dso; return 0; }
+
+/* Newer builds look up optional NDK functions (controller axes) at run time
+ * and cope with not finding them. */
+void *dlopen_shim(const char *name, int flags) { (void)name; (void)flags; return NULL; }
+void *dlsym_shim(void *handle, const char *name) { (void)handle; (void)name; return NULL; }
+int dlclose_shim(void *handle) { (void)handle; return 0; }
 void exit_shim(int code) { plat_log("exit(%d)\n", code); android_request_quit(); exit(code); }
 void stack_chk_fail_shim(void) { plat_fatal("stack corruption detected"); }
 void pure_virtual_shim(void) { plat_fatal("pure virtual call"); }

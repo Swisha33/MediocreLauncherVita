@@ -199,3 +199,5 @@ void pthread_cleanup_pop_shim(bionic_cleanup *c, int execute) {
 }
 
 int sched_yield_shim(void) { return sched_yield(); }
+
+int pthread_key_delete_shim(uint32_t key) { return pthread_key_delete((pthread_key_t)key); }
