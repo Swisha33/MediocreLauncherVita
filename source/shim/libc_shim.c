@@ -619,8 +619,9 @@ void assert2_shim(const char *file, int line, const char *func, const char *expr
 /* Destructors of the game's globals: never run, the process just ends. */
 int cxa_atexit_shim(void (*fn)(void *), void *arg, void *dso) { (void)fn; (void)arg; (void)dso; return 0; }
 
-/* Newer builds look up optional NDK functions (controller axes) at run time
- * and cope with not finding them. */
+/* The C++ runtime in newer builds opens libc.so to look up one optional
+ * function when it is about to abort with a message (after printing that
+ * message to stderr), and copes with not finding it. */
 void *dlopen_shim(const char *name, int flags) { (void)name; (void)flags; return NULL; }
 void *dlsym_shim(void *handle, const char *name) { (void)handle; (void)name; return NULL; }
 int dlclose_shim(void *handle) { (void)handle; return 0; }
