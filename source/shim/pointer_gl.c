@@ -14,7 +14,7 @@
 
 #include "shim.h"
 
-#define SEGMENTS 24
+#define SEGMENTS 32
 
 static GLuint program;
 static GLint u_place, u_color;
@@ -68,7 +68,23 @@ static void draw_disc(float x, float y, float radius, float r, float g, float b)
 	glDrawArrays(GL_TRIANGLE_FAN, 0, SEGMENTS + 2);
 }
 
-void pointer_draw(float x, float y) {
+/* A band between two radii, built in pixels around the origin. */
+static void draw_ring(float x, float y, float inner, float outer, float r, float g, float b) {
+	static GLfloat band[(SEGMENTS + 1) * 4];
+	for (int i = 0; i <= SEGMENTS; i++) {
+		band[i * 4 + 0] = disc[2 + i * 2] * inner;
+		band[i * 4 + 1] = disc[3 + i * 2] * inner;
+		band[i * 4 + 2] = disc[2 + i * 2] * outer;
+		band[i * 4 + 3] = disc[3 + i * 2] * outer;
+	}
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, band);
+	glUniform4f(u_place, x * 2 / SCREEN_W - 1, 1 - y * 2 / SCREEN_H, 2.0f / SCREEN_W, 2.0f / SCREEN_H);
+	glUniform4f(u_color, r, g, b, 1);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, (SEGMENTS + 1) * 2);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, disc);
+}
+
+void pointer_draw(float x, float y, float focus_radius) {
 	if (failed)
 		return;
 	if (!program && setup() < 0) {
@@ -104,6 +120,11 @@ void pointer_draw(float x, float y) {
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glEnableVertexAttribArray(0);
 	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, disc);
+
+	if (focus_radius > 0) {
+		draw_ring(x, y, focus_radius - 2, focus_radius + 6, 0.1f, 0.1f, 0.1f);
+		draw_ring(x, y, focus_radius, focus_radius + 4, 1, 0.75f, 0.1f);
+	}
 
 	/* a white ring with a dark rim and centre shows on any background */
 	draw_disc(x, y, 13, 0.1f, 0.1f, 0.1f);

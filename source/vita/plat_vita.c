@@ -77,13 +77,14 @@ void plat_gl_swap(void) { vglSwapBuffers(GL_FALSE); }
 
 /* ---- input --------------------------------------------------------------
  * What the buttons do with these is in android_shim.c:
- *   D-pad / left stick   move the menu pointer
+ *   D-pad                jump to the next menu option
+ *   Left stick           move the menu pointer freely
  *   Cross                click under the pointer; jump while playing
- *   Circle / Start       back, pause
- *   R                    right action button (jump)
- *   L                    left action button (cane)
- *   Square               restart the level
+ *   Circle               back in menus; left item button while playing
  *   Triangle             right item button
+ *   R / L                right (jump) / left (cane) action button
+ *   Square               restart the level
+ *   Start                pause, back
  *   Select               Android's menu key
  * The touchscreen keeps working as on a phone.
  */
@@ -108,7 +109,7 @@ void plat_poll_input(plat_input *in) {
 		{ SCE_CTRL_LTRIGGER, PLAT_BTN_CANE },
 		{ SCE_CTRL_SQUARE, PLAT_BTN_RESTART },
 		{ SCE_CTRL_TRIANGLE, PLAT_BTN_ITEM_RIGHT },
-		{ SCE_CTRL_CIRCLE, PLAT_BTN_BACK },
+		{ SCE_CTRL_CIRCLE, PLAT_BTN_CANCEL },
 		{ SCE_CTRL_START, PLAT_BTN_BACK },
 		{ SCE_CTRL_SELECT, PLAT_BTN_MENU },
 		{ SCE_CTRL_UP, PLAT_BTN_UP },

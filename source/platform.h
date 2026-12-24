@@ -36,6 +36,8 @@ enum {
 	PLAT_BTN_DOWN = 1 << 9,
 	PLAT_BTN_LEFT = 1 << 10,
 	PLAT_BTN_RIGHT = 1 << 11,
+	/* Back in a menu, the left item button while playing */
+	PLAT_BTN_CANCEL = 1 << 12,
 };
 
 typedef struct {
@@ -61,8 +63,9 @@ void plat_sleep_us(unsigned us);
 /* Display */
 void plat_gl_init(void);
 void plat_gl_swap(void);
-/* Draws the menu pointer over the finished frame, at screen pixels. */
-void pointer_draw(float x, float y);
+/* Draws the menu pointer over the finished frame, at screen pixels, with a
+ * ring of focus_radius around it if that is not 0. */
+void pointer_draw(float x, float y, float focus_radius);
 
 /* Audio output: interleaved stereo s16 at AUDIO_RATE, blocks until played. */
 #define AUDIO_RATE 44100

@@ -33,6 +33,14 @@ void android_request_quit(void);
  * whether game_hooks_in_level() will work */
 int game_hooks_install(void);
 int game_hooks_in_level(void);
+/* Screen rectangles of what could be tapped in the last finished frame. */
+#define GAME_MAX_TARGETS 48
+typedef struct {
+	float x0, y0, x1, y1;
+} game_target;
+int game_hooks_targets(const game_target **list);
+int game_hooks_targets_settled(void); /* they have stopped moving */
+void game_hooks_end_frame(void);
 void controls_know_state(int known);
 
 /* opensles_shim.c */

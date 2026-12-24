@@ -33,23 +33,23 @@ Tested with *Granny Smith Free* 1.2.0 (`libgrannysmith.so`, armeabi-v7a).
 
 ## Controls
 
-| Vita               | Game                                          |
-| ------------------ | --------------------------------------------- |
-| D-pad / left stick | Move the menu pointer                         |
-| Cross              | Click under the pointer; jump while playing   |
-| Circle / Start     | Back, pause                                   |
-| R                  | Jump (right action button)                    |
-| L                  | Cane (left action button)                     |
-| Square             | Restart the level                             |
-| Triangle           | Right item button                             |
-| D-pad left / right | Left / right item button while playing        |
-| Select             | Android menu key                              |
+| Vita        | In menus                         | While playing              |
+| ----------- | -------------------------------- | -------------------------- |
+| D-pad       | Jump to the next option          | –                          |
+| Left stick  | Move the pointer freely          | –                          |
+| Cross       | Click the option / under pointer | Jump                       |
+| Circle      | Back                             | Left item button           |
+| Triangle    | –                                | Right item button          |
+| R / L       | –                                | Jump / cane                |
+| Square      | –                                | Restart the level          |
+| Start       | Back                             | Pause                      |
 
-The game's menus only understand touches, so the d-pad steers a pointer and
-Cross taps under it. The pointer is shown in the menus; in a level it comes up
-with the pause menu and goes away again once you click or play on. The
-touchscreen keeps working as on a phone, and the other buttons press the
-game's own on-screen controls.
+The game's menus only understand touches, so there is a pointer and Cross
+taps under it. The d-pad makes it jump between the things that can be tapped
+and draws a ring around the one it is on; the left stick moves it freely for
+everything else (dragging the map, for instance). The pause menu counts as a
+menu. The touchscreen keeps working as on a phone, and the buttons used while
+playing press the game's own on-screen controls.
 
 ## Building
 
@@ -74,7 +74,7 @@ LiveArea images (needs Pillow).
 | `source/shim/libc_shim.c`, `pthread_shim.c` | bionic layouts (FILE, stat, time_t, 4-byte mutexes…) on top of the local libc |
 | `source/shim/opensles_shim.c` | The used slice of OpenSL ES as a software mixer |
 | `source/shim/jni_shim.c` | The one Java method the game calls |
-| `source/shim/game_hooks.c` | Reads the game's menu/level state for the controls (the only look inside the game) |
+| `source/shim/game_hooks.c` | Reads the game's menu/level state and its tappable areas for the controls (the only look inside the game) |
 | `source/shim/pointer_gl.c` | Draws the menu pointer over the finished frame |
 | `source/shim/dynlib.c` | The import table |
 | `third_party/so_util/` | ELF loader for the Vita (MIT, see its LICENSE) |

@@ -6,6 +6,7 @@
  * ALooper_pollAll() and the poll sources that returns, so lifecycle commands
  * and input are delivered by handing back our own sources.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,96 +182,231 @@ static const struct {
 _Static_assert(PLAT_MAX_FINGERS + VT_COUNT <= PLAT_MAX_TOUCH, "not enough touch slots");
 
 /*
- * The menus have no notion of focus, only of touches, so the d-pad and the
- * left stick steer a pointer and the confirm button puts a finger down under
- * it.  In the menus the pointer is always there.  In a level it would be in
- * the way, and confirm has to jump, so there it only comes up with the pause
- * menu and goes away again with the first click or action button.
+ * The menus have no notion of focus, only of touches, so there is a pointer
+ * and the confirm button puts a finger down under it.  The left stick moves
+ * it freely; the d-pad makes it jump to the nearest thing that can be tapped
+ * in that direction, which game_hooks.c knows, and that gets a ring drawn
+ * around it.
  *
- * game_hooks.c says which of the two we are in.  Should it not know, the
- * level behaviour is used everywhere: the d-pad brings the pointer up.
+ * The pointer is there whenever a menu is: always outside levels, and in a
+ * level for as long as something can be tapped, which means the pause menu.
+ * While playing there is no pointer and confirm jumps instead.
+ *
+ * Should game_hooks.c not recognise the game, none of that is known.  Then
+ * the d-pad brings the pointer up and moves it, and it goes away again with
+ * the first click or action button.
  */
 static struct {
 	int know_state;
 	int in_level;
 	int visible;
-	int clicking; /* confirm went down while the pointer was showing */
+	int clicking;    /* confirm went down while the pointer was showing (2: and unplaced) */
+	int cancel_back; /* cancel went down as "back" rather than as an item */
+	int snapped;     /* put on an option by the d-pad: stay with the options */
+	int unplaced;    /* waiting for a new menu to settle before going to it */
+	int num_targets; /* how many options there were last time */
 	float x, y;
-	float held; /* seconds a direction has been held, for acceleration */
+	float focus_radius; /* ring around the option under the pointer, or 0 */
+	float held;         /* seconds a direction has been held */
+	float repeat;       /* seconds until a held direction jumps again */
+	uint32_t buttons;   /* as the platform reported them last time */
 	uint64_t last_us;
 } pointer = { .in_level = 1, .x = SCREEN_W / 2, .y = SCREEN_H / 2 };
 
 void controls_know_state(int known) { pointer.know_state = known; }
 
+/* Where the main button of a screen or dialog tends to be: the option
+ * nearest to this gets the pointer when there is no better clue. */
+#define HOME_X (SCREEN_W * 0.5f)
+#define HOME_Y (SCREEN_H * 0.6f)
+
 #define DIRECTIONS (PLAT_BTN_UP | PLAT_BTN_DOWN | PLAT_BTN_LEFT | PLAT_BTN_RIGHT)
 
-/* Updates the pointer and returns which virtual touches are down. */
-static uint32_t pointer_update(const plat_input *in, int real_fingers) {
-	uint32_t now = in->buttons, pressed = now & ~last_input.buttons, released = ~now & last_input.buttons;
+static int target_at(const game_target *t, int n, float x, float y) {
+	int best = -1;
+	float best_area = 0;
+	for (int i = 0; i < n; i++) {
+		float area = (t[i].x1 - t[i].x0) * (t[i].y1 - t[i].y0);
+		if (x < t[i].x0 || x > t[i].x1 || y < t[i].y0 || y > t[i].y1)
+			continue;
+		if (best < 0 || area < best_area) {
+			best = i;
+			best_area = area;
+		}
+	}
+	return best;
+}
+
+/* The target to jump to from (x, y) going (dx, dy), or the nearest one of
+ * all if both are 0.  Being off to the side counts three times as far. */
+static int target_towards(const game_target *t, int n, int from, float x, float y, int dx, int dy) {
+	int best = -1;
+	float best_score = 0;
+	for (int i = 0; i < n; i++) {
+		float cx = (t[i].x0 + t[i].x1) / 2 - x, cy = (t[i].y0 + t[i].y1) / 2 - y;
+		float along = cx * dx + cy * dy, aside = fabsf(cx * dy) + fabsf(cy * dx);
+		float score = along + 3 * aside;
+		if (i == from)
+			continue;
+		if (!dx && !dy)
+			score = cx * cx + cy * cy;
+		else if (along < 8)
+			continue;
+		if (best < 0 || score < best_score) {
+			best = i;
+			best_score = score;
+		}
+	}
+	return best;
+}
+
+static void pointer_move(float dx, float dy) {
+	pointer.x += dx;
+	pointer.y += dy;
+	if (pointer.x < 0) pointer.x = 0;
+	if (pointer.y < 0) pointer.y = 0;
+	if (pointer.x > SCREEN_W - 1) pointer.x = SCREEN_W - 1;
+	if (pointer.y > SCREEN_H - 1) pointer.y = SCREEN_H - 1;
+}
+
+/* Updates the pointer, settles what the context dependent buttons mean in
+ * in->buttons, and returns which virtual touches are down. */
+static uint32_t pointer_update(plat_input *in, int real_fingers) {
+	uint32_t now = in->buttons, pressed = now & ~pointer.buttons, released = ~now & pointer.buttons;
 	uint32_t down = 0;
-	uint64_t t = plat_time_us();
-	float dt = (t - pointer.last_us) / 1e6f;
-	pointer.last_us = t;
+	uint64_t us = plat_time_us();
+	float dt = (us - pointer.last_us) / 1e6f;
+	const game_target *targets = NULL;
+	int num_targets = 0;
+
+	pointer.last_us = us;
+	pointer.buttons = now;
 	if (dt > 0.05f)
 		dt = 0.05f;
 
+	/* Is the pointer up? */
 	if (pointer.know_state) {
-		int in_level = game_hooks_in_level();
-		if (in_level != pointer.in_level) {
-			pointer.in_level = in_level;
-			pointer.visible = !in_level;
+		int was_level = pointer.in_level, was_visible = pointer.visible;
+		pointer.in_level = game_hooks_in_level();
+		num_targets = game_hooks_targets(&targets);
+		if (pointer.in_level) {
+			pointer.visible = num_targets > 0;
+			if (pointer.visible && !was_visible) {
+				/* the pause menu came up: start on one of its options */
+				pointer.unplaced = 1;
+				pointer.snapped = 1;
+			}
+		} else if (real_fingers) {
+			pointer.visible = 0; /* someone is using the touchscreen instead */
+			pointer.snapped = 0;
+		} else if (was_level) {
+			pointer.visible = 1;
+		} else if (!pointer.visible && ((pressed & (DIRECTIONS | PLAT_BTN_CONFIRM)) || in->stick_x || in->stick_y)) {
+			pointer.visible = 1;
+			pressed &= ~PLAT_BTN_CONFIRM; /* this press only brought it back */
 		}
-	}
-
-	if (pointer.in_level) {
-		if (pressed & PLAT_BTN_BACK)
-			pointer.visible = !pointer.visible;
+	} else {
 		if (pressed & (PLAT_BTN_JUMP | PLAT_BTN_CANE | PLAT_BTN_RESTART))
 			pointer.visible = 0;
-		if (!pointer.visible && (pressed & (pointer.know_state ? PLAT_BTN_UP | PLAT_BTN_DOWN : DIRECTIONS)))
+		if (pressed & DIRECTIONS)
 			pointer.visible = 1;
 		if (real_fingers)
 			pointer.visible = 0;
-	} else if (real_fingers) {
-		pointer.visible = 0; /* someone is using the touchscreen instead */
-	} else if (!pointer.visible && ((pressed & (DIRECTIONS | PLAT_BTN_CONFIRM)) || in->stick_x || in->stick_y)) {
-		pointer.visible = 1;
-		pressed &= ~PLAT_BTN_CONFIRM; /* this press only brought it back */
 	}
 
+	/* A different set of options means a different menu or dialog. */
+	if (pointer.snapped && num_targets != pointer.num_targets)
+		pointer.unplaced = 1;
+	pointer.num_targets = num_targets;
+
+	/* Moving it */
 	if (pointer.visible) {
-		float dx = in->stick_x, dy = in->stick_y;
-		if (now & DIRECTIONS) {
-			/* a tap nudges, a hold speeds up */
+		pointer_move(in->stick_x * 600 * dt, in->stick_y * 600 * dt);
+		if (in->stick_x || in->stick_y)
+			pointer.snapped = pointer.unplaced = 0;
+		if (!(now & DIRECTIONS)) {
+			pointer.held = 0;
+			if (pointer.snapped && num_targets && !pointer.clicking) {
+				/* Stay with the option as it moves, and when the options
+				 * change under the pointer pick one of the new ones. */
+				int i;
+			follow:
+				i = pointer.unplaced ? -1 : target_at(targets, num_targets, pointer.x, pointer.y);
+				if (i < 0 && game_hooks_targets_settled())
+					i = target_towards(targets, num_targets, -1, HOME_X, HOME_Y, 0, 0);
+				if (i >= 0) {
+					pointer.x = (targets[i].x0 + targets[i].x1) / 2;
+					pointer.y = (targets[i].y0 + targets[i].y1) / 2;
+					pointer.unplaced = 0;
+				}
+			}
+		} else if (num_targets) {
+			/* jump on the press, and again while held */
+			pointer.repeat -= dt;
+			if ((pressed & DIRECTIONS) || pointer.repeat <= 0) {
+				int dx = !!(now & PLAT_BTN_RIGHT) - !!(now & PLAT_BTN_LEFT);
+				int dy = !!(now & PLAT_BTN_DOWN) - !!(now & PLAT_BTN_UP);
+				int from = target_at(targets, num_targets, pointer.x, pointer.y);
+				float x = pointer.x, y = pointer.y;
+				if (from >= 0) {
+					x = (targets[from].x0 + targets[from].x1) / 2;
+					y = (targets[from].y0 + targets[from].y1) / 2;
+				}
+				int to = target_towards(targets, num_targets, from, x, y, dx, dy);
+				if (to < 0) /* nowhere to go: settle on this one, or the nearest */
+					to = from >= 0 ? from : target_towards(targets, num_targets, -1, x, y, 0, 0);
+				if (to >= 0) {
+					pointer.x = (targets[to].x0 + targets[to].x1) / 2;
+					pointer.y = (targets[to].y0 + targets[to].y1) / 2;
+				}
+				pointer.repeat = (pressed & DIRECTIONS) ? 0.35f : 0.15f;
+				pointer.snapped = 1;
+				pointer.unplaced = 0;
+			} else if (pointer.snapped && !pointer.clicking) {
+				goto follow;
+			}
+		} else {
+			/* nothing to jump to: a tap nudges, a hold speeds up */
+			pointer.snapped = 0;
 			float speed = 0.3f + pointer.held * 1.4f;
 			if (speed > 1)
 				speed = 1;
-			dx += speed * (!!(now & PLAT_BTN_RIGHT) - !!(now & PLAT_BTN_LEFT));
-			dy += speed * (!!(now & PLAT_BTN_DOWN) - !!(now & PLAT_BTN_UP));
+			pointer_move(speed * 600 * dt * (!!(now & PLAT_BTN_RIGHT) - !!(now & PLAT_BTN_LEFT)),
+			             speed * 600 * dt * (!!(now & PLAT_BTN_DOWN) - !!(now & PLAT_BTN_UP)));
 			pointer.held += dt;
-		} else {
-			pointer.held = 0;
 		}
-		pointer.x += dx * 600 * dt;
-		pointer.y += dy * 600 * dt;
-		if (pointer.x < 0) pointer.x = 0;
-		if (pointer.y < 0) pointer.y = 0;
-		if (pointer.x > SCREEN_W - 1) pointer.x = SCREEN_W - 1;
-		if (pointer.y > SCREEN_H - 1) pointer.y = SCREEN_H - 1;
-	} else if (pointer.in_level) {
-		if (now & PLAT_BTN_LEFT) down |= 1 << VT_ITEM_LEFT;
-		if (now & PLAT_BTN_RIGHT) down |= 1 << VT_ITEM_RIGHT;
 	}
 
-	/* Confirm keeps the meaning it had when it went down. */
+	pointer.focus_radius = 0;
+	if (!pointer.visible)
+		pointer.unplaced = 0;
+	if (pointer.visible && !pointer.unplaced) {
+		int i = target_at(targets, num_targets, pointer.x, pointer.y);
+		if (i >= 0) {
+			float w = targets[i].x1 - targets[i].x0, h = targets[i].y1 - targets[i].y0;
+			float r = (w < h ? w : h) * 0.4f;
+			pointer.focus_radius = r < 22 ? 22 : r > 56 ? 56 : r;
+		}
+	}
+
+	/* Confirm and cancel keep the meaning they had when they went down. */
 	if ((pressed & PLAT_BTN_CONFIRM) && pointer.visible)
-		pointer.clicking = 1;
-	if (now & PLAT_BTN_CONFIRM)
+		pointer.clicking = pointer.unplaced ? 2 : 1;
+	if ((now & PLAT_BTN_CONFIRM) && pointer.clicking != 2)
 		down |= 1 << (pointer.clicking ? VT_POINTER : VT_JUMP);
 	if (released & PLAT_BTN_CONFIRM) {
-		if (pointer.clicking && pointer.in_level)
+		if (pointer.clicking && !pointer.know_state)
 			pointer.visible = 0;
 		pointer.clicking = 0;
+	}
+
+	if (pressed & PLAT_BTN_CANCEL)
+		pointer.cancel_back = pointer.visible || (pointer.know_state && !pointer.in_level);
+	if (now & PLAT_BTN_CANCEL) {
+		if (pointer.cancel_back)
+			in->buttons |= PLAT_BTN_BACK;
+		else
+			down |= 1 << VT_ITEM_LEFT;
 	}
 
 	if (now & PLAT_BTN_JUMP) down |= 1 << VT_JUMP;
@@ -551,9 +687,10 @@ int egl_QuerySurface(void *dpy, void *surface, int attrib, int *value) {
 int egl_SwapInterval(void *dpy, int interval) { (void)dpy; (void)interval; return 1; }
 int egl_SwapBuffers(void *dpy, void *surface) {
 	(void)dpy; (void)surface;
-	if (pointer.visible)
-		pointer_draw(pointer.x, pointer.y);
+	if (pointer.visible && !pointer.unplaced)
+		pointer_draw(pointer.x, pointer.y, pointer.focus_radius);
 	plat_gl_swap();
+	game_hooks_end_frame();
 	return 1;
 }
 
