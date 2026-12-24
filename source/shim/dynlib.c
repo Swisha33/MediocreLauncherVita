@@ -31,7 +31,7 @@ M1(acos) M1(asin) M1(atan) M1(ceil) M1(cos) M1(cosh) M1(exp) M1(floor) M1(log) M
 M1(rint) M1(sin) M1(sinh) M1(sqrt) M1(tan) M1(tanh)
 M1F(acosf) M1F(asinf) M1F(cosf) M1F(expf) M1F(floorf) M1F(log10f) M1F(sinf) M1F(sqrtf) M1F(tanf)
 M2(atan2) M2(fmod) M2(pow)
-M2F(atan2f) M2F(powf)
+M2F(atan2f) M2F(powf) M2F(fmodf)
 
 static SFP double frexp_sfp(double x, int *e) { return frexp(x, e); }
 static SFP double ldexp_sfp(double x, int e) { return ldexp(x, e); }
@@ -206,7 +206,7 @@ const shim_symbol shim_symbols[] = {
 	S(acos, acos_sfp), S(acosf, acosf_sfp), S(asin, asin_sfp), S(asinf, asinf_sfp), S(atan, atan_sfp),
 	S(atan2, atan2_sfp), S(atan2f, atan2f_sfp), S(ceil, ceil_sfp), S(cos, cos_sfp), S(cosf, cosf_sfp),
 	S(cosh, cosh_sfp), S(exp, exp_sfp), S(expf, expf_sfp), S(floor, floor_sfp), S(floorf, floorf_sfp),
-	S(fmod, fmod_sfp), S(frexp, frexp_sfp), S(ldexp, ldexp_sfp), S(log, log_sfp), S(log10, log10_sfp),
+	S(fmod, fmod_sfp), S(fmodf, fmodf_sfp), S(frexp, frexp_sfp), S(ldexp, ldexp_sfp), S(log, log_sfp), S(log10, log10_sfp),
 	S(log10f, log10f_sfp), S(modf, modf_sfp), S(pow, pow_sfp), S(powf, powf_sfp), S(rint, rint_sfp),
 	S(sin, sin_sfp), S(sinf, sinf_sfp), S(sinh, sinh_sfp), S(sqrt, sqrt_sfp), S(sqrtf, sqrtf_sfp),
 	S(tan, tan_sfp), S(tanf, tanf_sfp), S(tanh, tanh_sfp),

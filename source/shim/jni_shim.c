@@ -77,15 +77,37 @@ static void DeleteLocalRef(void *env, void *ref) {
 	}
 }
 
-static void *CallObjectMethodV(void *env, void *obj, void *method, va_list va) {
-	jstr *arg = va_arg(va, jstr *);
-	(void)env; (void)obj; (void)method;
-	if (!arg || arg->magic != JSTR_MAGIC)
-		return make_jstr("");
-	return make_jstr(run_command(arg->text));
+/* A method ID is the method's name. */
+static void *GetMethodID(void *env, void *cls, const char *name, const char *sig) {
+	static char names[32][32];
+	static int count;
+	(void)env; (void)cls; (void)sig;
+	for (int i = 0; i < count; i++)
+		if (!strcmp(names[i], name))
+			return names[i];
+	if (count == 32)
+		return names[0];
+	snprintf(names[count], sizeof(names[0]), "%s", name);
+	return names[count++];
 }
 
-static void *CallObjectMethod(void *env, void *obj, void *method, ...) {
+static const char *text_arg(va_list va) {
+	jstr *arg = va_arg(va, jstr *);
+	return (arg && ((uintptr_t)arg & 3) == 0 && (uintptr_t)arg > 0x10000 && arg->magic == JSTR_MAGIC) ? arg->text : "";
+}
+
+static void *CallObjectMethodV(void *env, void *obj, const char *method, va_list va) {
+	(void)env; (void)obj;
+	if (!strcmp(method, "command"))
+		return make_jstr(run_command(text_arg(va)));
+	if (!strcmp(method, "getModel"))
+		return make_jstr("PS Vita");
+	if (!strcmp(method, "getOsVersion"))
+		return make_jstr("4.0");
+	return make_jstr("");
+}
+
+static void *CallObjectMethod(void *env, void *obj, const char *method, ...) {
 	va_list va;
 	va_start(va, method);
 	void *r = CallObjectMethodV(env, obj, method, va);
@@ -93,9 +115,45 @@ static void *CallObjectMethod(void *env, void *obj, void *method, ...) {
 	return r;
 }
 
+/* The first Sprinkle asks through methods of their own instead of command() */
+static int sprinkle_mask;
+
+static int CallIntMethodV(void *env, void *obj, const char *method, va_list va) {
+	(void)env; (void)obj; (void)va;
+	if (!strcmp(method, "getDensity"))
+		return 220;
+	if (!strcmp(method, "getMask"))
+		return sprinkle_mask;
+	if (!strcmp(method, "hasLicense"))
+		return 1;
+	return 0;
+}
+
+static int CallIntMethod(void *env, void *obj, const char *method, ...) {
+	va_list va;
+	va_start(va, method);
+	int r = CallIntMethodV(env, obj, method, va);
+	va_end(va);
+	return r;
+}
+
+static void CallVoidMethodV(void *env, void *obj, const char *method, va_list va) {
+	(void)env; (void)obj;
+	if (!strcmp(method, "setMask"))
+		sprinkle_mask = va_arg(va, int);
+	else if (!strcmp(method, "backRequestQuit"))
+		android_request_quit();
+}
+
+static void CallVoidMethod(void *env, void *obj, const char *method, ...) {
+	va_list va;
+	va_start(va, method);
+	CallVoidMethodV(env, obj, method, va);
+	va_end(va);
+}
+
 static void *NewGlobalRef(void *env, void *obj) { (void)env; return obj; }
 static void *GetObjectClass(void *env, void *obj) { (void)env; (void)obj; return (void *)0x43434340; }
-static void *GetMethodID(void *env, void *cls, const char *name, const char *sig) { (void)env; (void)cls; (void)name; (void)sig; return (void *)0x44444440; }
 static uint8_t ExceptionCheck(void *env) { (void)env; return 0; }
 
 /* Anything else the game might reach for is logged, not crashed on. */
@@ -136,6 +194,12 @@ __attribute__((constructor)) static void jni_shim_init(void) {
 	env_table[33] = (void *)GetMethodID;
 	env_table[34] = (void *)CallObjectMethod;
 	env_table[35] = (void *)CallObjectMethodV;
+	env_table[37] = (void *)CallIntMethod; /* boolean */
+	env_table[38] = (void *)CallIntMethodV;
+	env_table[49] = (void *)CallIntMethod;
+	env_table[50] = (void *)CallIntMethodV;
+	env_table[61] = (void *)CallVoidMethod;
+	env_table[62] = (void *)CallVoidMethodV;
 	env_table[167] = (void *)NewStringUTF;
 	env_table[169] = (void *)GetStringUTFChars;
 	env_table[170] = (void *)ReleaseStringUTFChars;

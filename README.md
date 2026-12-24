@@ -14,6 +14,8 @@ No game code or data is included. You need your own copies of the games.
 | ---- | ------- | ----- |
 | Granny Smith (Free 1.2.0, full 1.3.7) | `libgrannysmith.so` | Plays in the test harness |
 | Does Not Commute (1.5.5) | `libcommute.so` | Plays in the test harness |
+| Sprinkle (1.7.2) | `libsprinkle.so` | Plays in the test harness |
+| Sprinkle Islands (1.1.5) | `libsprinkle2.so` | Plays in the test harness |
 | anything else | any | Listed as "(untested)" and attempted |
 
 Every `.apk` in the data folder is listed, identified by the library it
@@ -44,16 +46,17 @@ written on every start to help with that.
    directly; with several you get a list. Saves go to a folder per game
    inside `ux0:data/mediocre/`.
 
-## Controls (Does Not Commute)
+## Controls (Does Not Commute, Sprinkle, Sprinkle Islands)
 
-The game has gamepad support of its own, from its Android TV version, and
-the buttons are passed to it as such: d-pad or left stick to steer and to
-move through menus, Cross to confirm, Circle to go back, Start for the
-pause menu. Square, Triangle, L and R arrive as X, Y, L1 and R1. The touch
-screen works as well, one finger at a time.
+These games have gamepad support of their own, from their Android TV and
+Shield versions, and the buttons are passed to them as such: d-pad or left
+stick to steer or aim and to move through menus, Cross to confirm (and to
+spray in the Sprinkle games), Circle to go back, Start for the pause menu.
+Square, Triangle, L and R arrive as X, Y, L1 and R1. The touch screen works
+as well (one finger at a time in Does Not Commute).
 
-There is no shop on the Vita, so the premium features (checkpoints) are
-switched on.
+Does Not Commute: there is no shop on the Vita, so the premium features
+(checkpoints) are switched on.
 
 ## Controls (Granny Smith)
 

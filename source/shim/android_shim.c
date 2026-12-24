@@ -491,13 +491,15 @@ static void pump_platform(void) {
 		{ PLAT_BTN_MENU, 82 },
 		{ 0, 0 },
 	};
-	/* Android's gamepad: d-pad, A B X Y, L1 R1, and menu and back */
+	/* Android's gamepad: d-pad, its centre button (all of these games take
+	 * it as confirm; the first Sprinkle knows no A button), B X Y, L1 R1,
+	 * and menu and back */
 	static const key_map pad_keys[] = {
 		{ PLAT_BTN_UP, 19 },
 		{ PLAT_BTN_DOWN, 20 },
 		{ PLAT_BTN_LEFT, 21 },
 		{ PLAT_BTN_RIGHT, 22 },
-		{ PLAT_BTN_CONFIRM, 96 },
+		{ PLAT_BTN_CONFIRM, 23 },
 		{ PLAT_BTN_CANCEL, 97 },
 		{ PLAT_BTN_RESTART, 99 },
 		{ PLAT_BTN_ITEM_RIGHT, 100 },

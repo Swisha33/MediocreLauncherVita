@@ -13,6 +13,8 @@
 static const game_profile known_games[] = {
 	{ "libgrannysmith.so", "Granny Smith", "grannysmith", CONTROLS_GRANNY },
 	{ "libcommute.so", "Does Not Commute", "commute", CONTROLS_KEYS },
+	{ "libsprinkle.so", "Sprinkle", "sprinkle", CONTROLS_KEYS },
+	{ "libsprinkle2.so", "Sprinkle Islands", "sprinkle2", CONTROLS_KEYS },
 };
 
 const game_profile *game_identify(const char *lib, int *known) {

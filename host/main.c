@@ -63,12 +63,19 @@ void plat_fatal(const char *fmt, ...) {
 const char *plat_data_path(void) { return data_path; }
 const char *plat_apk_path(void) { return apk_path; }
 
+static uint64_t slept_us;
+
 uint64_t plat_time_us(void) {
 	/* Deterministic clock: one frame is 1/60 s no matter how slow qemu is. */
-	return (uint64_t)frame * 16667 + 1000000;
+	return (uint64_t)frame * 16667 + 1000000 + slept_us;
 }
 
-void plat_sleep_us(unsigned us) { usleep(us > 2000 ? 2000 : us); }
+/* Sleeping moves that clock too, or a game waiting on it inside one frame
+ * would wait for ever. */
+void plat_sleep_us(unsigned us) {
+	slept_us += us;
+	usleep(us > 2000 ? 2000 : us);
+}
 
 void plat_poll_input(plat_input *in) {
 	while (script_pos < script_len && script[script_pos].frame <= frame) {
@@ -174,7 +181,30 @@ static void load_script(const char *path) {
 	fclose(f);
 }
 
+#include <signal.h>
+#include <ucontext.h>
+/* Where in the game a crash happened, as offsets a disassembly can be read at. */
+static void crash_handler(int sig, siginfo_t *info, void *ctx) {
+	ucontext_t *uc = ctx;
+	uintptr_t base = so_host_base();
+	fprintf(stderr, "CRASH signal %d at %p: pc=%#lx (lib+%#lx) lr=%#lx (lib+%#lx)\n", sig, info->si_addr,
+	        uc->uc_mcontext.arm_pc, uc->uc_mcontext.arm_pc - base, uc->uc_mcontext.arm_lr, uc->uc_mcontext.arm_lr - base);
+	uintptr_t *sp = (uintptr_t *)uc->uc_mcontext.arm_sp;
+	for (int i = 0; i < 64; i++)
+		if (sp[i] - base < 0x400000)
+			fprintf(stderr, "  stack: lib+%#lx\n", (unsigned long)(sp[i] - base));
+	_exit(139);
+}
+
 int main(int argc, char **argv) {
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_sigaction = crash_handler;
+	sa.sa_flags = SA_SIGINFO;
+	sigaction(SIGSEGV, &sa, NULL);
+	sigaction(SIGBUS, &sa, NULL);
+	sigaction(SIGILL, &sa, NULL);
+
 	if (argc < 3) {
 		fprintf(stderr, "usage: %s <game.apk | folder of APKs> <data dir>\n", argv[0]);
 		return 1;
