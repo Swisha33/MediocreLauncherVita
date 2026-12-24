@@ -132,23 +132,82 @@ static GLenum check_framebuffer_status(GLenum target) {
 	return glCheckFramebufferStatus(target);
 }
 
+/*
+ * OpenGL never draws outside the viewport.  vitaGL does: its viewport only
+ * scales, so a game that letterboxes itself (Does Not Commute) leaves bits
+ * of scenery in the bars.  The scissor is used to cut drawing off at the
+ * viewport, combined with whatever scissor the game itself asks for.
+ * Clearing is the exception, as that ignores the viewport.
+ */
+static int view[4] = { 0, 0, SCREEN_W, SCREEN_H }, scis[4] = { 0, 0, SCREEN_W, SCREEN_H }, scis_on;
+
+static void apply_clip(void) {
+	int x0 = view[0], y0 = view[1], x1 = view[0] + view[2], y1 = view[1] + view[3];
+	if (scis_on) {
+		if (scis[0] > x0) x0 = scis[0];
+		if (scis[1] > y0) y0 = scis[1];
+		if (scis[0] + scis[2] < x1) x1 = scis[0] + scis[2];
+		if (scis[1] + scis[3] < y1) y1 = scis[1] + scis[3];
+	}
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(x0, y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0);
+}
+
+static void viewport_clip(GLint x, GLint y, GLsizei w, GLsizei h) {
+	view[0] = x, view[1] = y, view[2] = w, view[3] = h;
+	glViewport(x, y, w, h);
+	apply_clip();
+}
+
+static void scissor_clip(GLint x, GLint y, GLsizei w, GLsizei h) {
+	scis[0] = x, scis[1] = y, scis[2] = w, scis[3] = h;
+	apply_clip();
+}
+
+static void enable_clip(GLenum cap) {
+	if (cap == GL_SCISSOR_TEST) {
+		scis_on = 1;
+		apply_clip();
+	} else
+		glEnable(cap);
+}
+
+static void disable_clip(GLenum cap) {
+	if (cap == GL_SCISSOR_TEST) {
+		scis_on = 0;
+		apply_clip();
+	} else
+		glDisable(cap);
+}
+
+static void clear_clip(GLbitfield mask) {
+	if (scis_on)
+		glScissor(scis[0], scis[1], scis[2], scis[3]);
+	else
+		glDisable(GL_SCISSOR_TEST);
+	glClear(mask);
+	apply_clip();
+}
+
 #define G(name) { #name, (uintptr_t)&name }
 #define W(name, target) { #name, (uintptr_t)&target }
 
 const shim_symbol gl_symbols[] = {
 	G(glActiveTexture), G(glAttachShader), G(glBindBuffer), W(glBindFramebuffer, bind_framebuffer), G(glBindRenderbuffer), G(glBindTexture),
-	G(glBlendFunc), G(glBufferData), W(glCheckFramebufferStatus, check_framebuffer_status), G(glClear), W(glClearColor, glClearColor_sfp),
+	G(glBlendFunc), G(glBufferData), W(glCheckFramebufferStatus, check_framebuffer_status), W(glClear, clear_clip), W(glClearColor, glClearColor_sfp),
 	G(glColorMask), W(glCompileShader, glCompileShader_logged), G(glCompressedTexImage2D), G(glCreateProgram),
 	G(glCreateShader), G(glDeleteBuffers), G(glDeleteProgram), G(glDeleteShader), G(glDeleteTextures), G(glDepthMask),
-	W(glDetachShader, glDetachShader_noop), G(glDisable), W(glDisableVertexAttribArray, disable_attrib), G(glDrawArrays), G(glDrawElements), G(glEnable),
+	W(glDetachShader, glDetachShader_noop), W(glDisable, disable_clip), W(glDisableVertexAttribArray, disable_attrib), G(glDrawArrays), G(glDrawElements), W(glEnable, enable_clip),
 	W(glEnableVertexAttribArray, enable_attrib), G(glFramebufferRenderbuffer), W(glFramebufferTexture2D, framebuffer_texture_2d), G(glGenBuffers),
 	G(glGenFramebuffers), G(glGenRenderbuffers), G(glGenTextures), G(glGetAttribLocation), G(glGetIntegerv),
 	G(glGetShaderInfoLog), G(glGetShaderiv), W(glGetString, get_string), G(glGetUniformLocation), G(glIsEnabled), G(glLinkProgram),
-	W(glMapBufferOES, glMapBufferOES_shim), G(glPixelStorei), G(glRenderbufferStorage), G(glScissor),
+	W(glMapBufferOES, glMapBufferOES_shim), G(glPixelStorei), G(glRenderbufferStorage), W(glScissor, scissor_clip),
 	W(glShaderSource, glShaderSource_flat), W(glTexImage2D, tex_image_2d), W(glTexParameterf, glTexParameterf_sfp), G(glTexParameteri),
 	G(glTexSubImage2D), W(glUniform1f, glUniform1f_sfp), G(glUniform1i), G(glUniform2fv), G(glUniform3fv),
 	W(glUniform4f, glUniform4f_sfp), G(glUniform4fv), G(glUniformMatrix4fv), W(glUnmapBufferOES, glUnmapBufferOES_shim),
-	G(glUseProgram), W(glVertexAttribPointer, attrib_pointer), G(glViewport),
+	G(glUseProgram), W(glVertexAttribPointer, attrib_pointer), W(glViewport, viewport_clip),
 	G(glBufferSubData), G(glCullFace), W(glDeleteFramebuffers, delete_framebuffers), G(glFinish), W(glLineWidth, glLineWidth_sfp),
 };
 const int gl_symbols_count = sizeof(gl_symbols) / sizeof(gl_symbols[0]);

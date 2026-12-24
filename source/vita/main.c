@@ -33,7 +33,8 @@
 #define GAME_STACK (4 * 1024 * 1024)
 
 /* Leave the rest of the address space to vitaGL for textures. */
-int _newlib_heap_size_user = 128 * 1024 * 1024;
+/* Does Not Commute alone holds some 140 MB */
+int _newlib_heap_size_user = 256 * 1024 * 1024;
 
 static so_module game;
 static launcher_game chosen;

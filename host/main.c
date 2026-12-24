@@ -16,6 +16,7 @@
  *   GS_SHOT_EVERY=n      capture every n-th frame (default 60)
  */
 #include <stdarg.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,6 +126,10 @@ void plat_so_hook(uintptr_t addr, uintptr_t dst) {
 void plat_gl_swap(void) {
 	frame++;
 	gl_backend_swap(frame);
+	if (getenv("GS_MEMLOG") && frame % 100 == 0) {
+		struct mallinfo mi = mallinfo();
+		fprintf(stderr, "mem: frame %d, %u KB in use, %u KB mapped\n", frame, (unsigned)mi.uordblks / 1024, (unsigned)mi.hblkhd / 1024);
+	}
 	if (frame >= max_frames) {
 		fprintf(stderr, "reached %d frames, stopping\n", frame);
 		if (wav) {
