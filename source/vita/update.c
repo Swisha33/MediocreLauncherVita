@@ -144,11 +144,23 @@ static int fetch(const char *name, sink *s, int timeout, int progress) {
 
 static int write_file(const char *path, const void *data, uint32_t len) {
 	SceUID fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-	if (fd < 0)
+	if (fd < 0) {
+		plat_log("update: opening %s: 0x%08x\n", path, (unsigned)fd);
 		return -1;
-	int ok = sceIoWrite(fd, data, len) == (int)len;
+	}
+	/* in pieces: one write of a whole eboot.bin is refused */
+	for (uint32_t done = 0; done < len;) {
+		uint32_t n = len - done > 65536 ? 65536 : len - done;
+		int r = sceIoWrite(fd, (const char *)data + done, n);
+		if (r <= 0) {
+			plat_log("update: writing %s at %u: 0x%08x\n", path, (unsigned)done, (unsigned)r);
+			sceIoClose(fd);
+			return -1;
+		}
+		done += r;
+	}
 	sceIoClose(fd);
-	return ok ? 0 : -1;
+	return 0;
 }
 
 /* Unpack the downloaded package over the installed app. */
@@ -169,36 +181,31 @@ static int unpack(void) {
 		return -1;
 	}
 
-	for (int i = 0; (name = apk_entry_name(i, &len)) != NULL; i++) {
-		size_t n = strlen(name);
-		if (!n || name[n - 1] == '/' || strstr(name, "..") || n > 200)
-			continue;
-		/* the folders on the way */
-		snprintf(path, sizeof(path), APP_DIR "%s", name);
-		for (char *p = path + strlen(APP_DIR); *p; p++)
-			if (*p == '/') {
-				*p = 0;
-				sceIoMkdir(path, 0777);
-				*p = '/';
-			}
-		void *data = apk_read(name, &len);
-		if (!data)
-			return -1;
-		/* the running program is replaced last and in one step */
-		if (!strcmp(name, "eboot.bin"))
-			snprintf(path, sizeof(path), APP_DIR "eboot.bin.new");
-		int r = write_file(path, data, len);
-		free(data);
-		if (r < 0) {
-			plat_log("update: could not write %s\n", path);
-			return -1;
+	/* Everything else first, the program itself last: if something goes
+	 * wrong on the way, what is installed still starts. */
+	for (int pass = 0; pass < 2; pass++)
+		for (int i = 0; (name = apk_entry_name(i, &len)) != NULL; i++) {
+			size_t n = strlen(name);
+			if (!n || name[n - 1] == '/' || strstr(name, "..") || n > 200)
+				continue;
+			if ((strcmp(name, "eboot.bin") == 0) != pass)
+				continue;
+			/* the folders on the way */
+			snprintf(path, sizeof(path), APP_DIR "%s", name);
+			for (char *p = path + strlen(APP_DIR); *p; p++)
+				if (*p == '/') {
+					*p = 0;
+					sceIoMkdir(path, 0777);
+					*p = '/';
+				}
+			void *data = apk_read(name, &len);
+			if (!data)
+				return -1;
+			int r = write_file(path, data, len);
+			free(data);
+			if (r < 0)
+				return -1;
 		}
-	}
-	sceIoRemove(APP_DIR "eboot.bin");
-	if (sceIoRename(APP_DIR "eboot.bin.new", APP_DIR "eboot.bin") < 0) {
-		plat_log("update: could not replace eboot.bin\n");
-		return -1;
-	}
 	return 0;
 }
 
