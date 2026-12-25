@@ -249,8 +249,10 @@ void vita_update(void) {
 		return;
 	int build = atoi(text);
 	plat_log("update: newest build is %d\n", build);
-	if (build <= BUILD_NUMBER)
+	if (build <= BUILD_NUMBER) {
+		plat_log("update: up to date\n");
 		return;
+	}
 
 	plat_gl_init();
 	if (!ask(build))
