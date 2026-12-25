@@ -181,6 +181,12 @@ static int unpack(void) {
 		return -1;
 	}
 
+	/* While the app's folder is mounted as app0: nothing can be written
+	 * into it (0x8001000d).  Nothing here reads from app0: any more. */
+	int r0 = sceAppMgrUmount("app0:");
+	if (r0 < 0)
+		plat_log("update: unmounting app0: 0x%08x\n", (unsigned)r0);
+
 	/* Everything else first, the program itself last: if something goes
 	 * wrong on the way, what is installed still starts. */
 	for (int pass = 0; pass < 2; pass++)
